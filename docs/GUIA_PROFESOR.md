@@ -14,8 +14,11 @@ Nada se publica en los repos de los estudiantes mientras no se active `--publica
 
 ## El portal del profesor
 
-Se entra con usuario y contraseña desde la propia página de ingreso; **Salir** (arriba a la derecha)
-cierra la sesión. Todo lo que se ve sale en el momento de la base de datos.
+Está en <https://fis-review.puj-nlp.co/>. Se entra con usuario y contraseña desde la propia página
+de ingreso; **Salir** (arriba a la derecha) cierra la sesión. Todo lo que se ve sale en el momento
+de la base de datos. En [RECORRIDO.md](RECORRIDO.md) hay una captura de cada página.
+
+![Panorama del curso (datos anonimizados)](img/02-panorama.jpg)
 
 | Para… | Vaya a |
 |---|---|

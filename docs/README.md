@@ -6,6 +6,7 @@
 | [../ARQUITECTURA.md](../ARQUITECTURA.md) | Quien mantenga el código | Componentes, flujo de una revisión, modelo de datos, verificación de IA, operación, límites y calibración |
 | [INSTALACION.md](INSTALACION.md) | Quien instale el servidor | Requisitos, credenciales, instalación, firewall, carga de entregas pasadas, problemas frecuentes |
 | [GUIA_PROFESOR.md](GUIA_PROFESOR.md) | El profesor | Cómo usar el portal, la pre-nota, el uso de IA y el factor individual; preparar sustentaciones |
+| [RECORRIDO.md](RECORRIDO.md) | Todos | Capturas anonimizadas de cada página del portal publicado en <https://fis-review.puj-nlp.co/> |
 
 ## Mapa rápido del código
 
@@ -18,7 +19,8 @@ reviewer/cli.py ── orquesta ──► collect.py  (GitHub: commits, issues, 
                               ├► ia.py       (refina señales de IA abriendo cada commit)
                               ├► qualitative.py + llm.py (DeepSeek: criterios cualitativos y preguntas)
                               ├► report.py   (informes Markdown del equipo y del profesor)
-                              ├► store.py    (PostgreSQL + MongoDB)
+                              ├► agil.py     (sprints y ceremonias del tablero)
+                              ├► sonar_interno.py (SonarQube del curso con el mismo perfil para todos)
                               └► store.py    (PostgreSQL + MongoDB)
 portal.py ── aplicación web ──► sitio.py (páginas) · configuracion.py (curso y rúbricas en la base)
 trabajador.py ── cola de revisiones del portal y revisión programada
@@ -38,6 +40,7 @@ Ordenados por impacto en la calidad de la evaluación:
 4. **GitFlow del curso.** Ajustar la verificación al flujo que efectivamente se enseña.
 5. **Retroalimentación semanal a los equipos.** Activar `--publicar` y las plantillas de
    `plantilla-equipo/` en `Repository_Template_FIS` desde el primer día del semestre.
-6. **Acceso sin túnel.** Publicar el portal detrás del proxy reverso con HTTPS y poner esa URL en `SITIO_URL`.
+6. ~~**Acceso sin túnel.**~~ Hecho: el portal está publicado con HTTPS en
+   <https://fis-review.puj-nlp.co/>; Metabase se ve dentro del portal, en **Tableros**.
 7. **Respaldos.** Programar `pg_dump` diario de la base `fis` fuera del servidor.
 8. **Token con más vida.** Regenerar el token de GitHub con 366 días y documentar quién lo renueva.

@@ -17,6 +17,7 @@ oral, que es donde la rúbrica premia a quien entiende su propio trabajo.
 
 - [docs/INSTALACION.md](docs/INSTALACION.md): instalar en un servidor, paso a paso.
 - [docs/GUIA_PROFESOR.md](docs/GUIA_PROFESOR.md): cómo usar el portal, leer la pre-nota y el uso de IA.
+- [docs/RECORRIDO.md](docs/RECORRIDO.md): capturas de cada página del portal (con datos anonimizados).
 - [ARQUITECTURA.md](ARQUITECTURA.md): cómo funciona por dentro.
 - [docs/README.md](docs/README.md): índice y temas pendientes.
 
