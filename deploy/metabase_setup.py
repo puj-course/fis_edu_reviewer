@@ -59,20 +59,22 @@ def coleccion() -> int:
 FILTROS = {
     "equipo": "[[AND equipo = {{equipo}}]]",
     "entrega": "[[AND entrega_nombre = {{entrega}}]]",
+    "asignatura": "[[AND asignatura = {{asignatura}}]]",
 }
 
 # nombre: (visualización, SQL, ajustes de visualización, filtros que acepta)
 TARJETAS = {
     "Equipos": ("table", "SELECT DISTINCT equipo FROM fis.v_revision_actual ORDER BY 1", {}, []),
     "Entregas": ("table", "SELECT DISTINCT entrega_nombre FROM fis.v_revision_actual ORDER BY 1", {}, []),
+    "Asignaturas": ("table", "SELECT DISTINCT asignatura FROM fis.v_revision_actual ORDER BY 1", {}, []),
     "Pre-nota sugerida por equipo": (
         "bar",
-        "SELECT equipo, entrega_nombre AS entrega, pre_nota FROM fis.v_revision_actual WHERE 1=1 {entrega} ORDER BY 1, 2",
-        {"graph.dimensions": ["equipo", "entrega"], "graph.metrics": ["pre_nota"], "graph.show_values": True}, ["entrega"]),
+        "SELECT equipo, entrega_nombre AS entrega, pre_nota FROM fis.v_revision_actual WHERE 1=1 {entrega} {asignatura} ORDER BY 1, 2",
+        {"graph.dimensions": ["equipo", "entrega"], "graph.metrics": ["pre_nota"], "graph.show_values": True}, ["entrega", "asignatura"]),
     "Puntaje sugerido por criterio": (
         "table",
-        "SELECT criterio, equipo, puntaje FROM fis.v_criterios WHERE 1=1 {entrega} ORDER BY entrega, orden, equipo",
-        {"table.pivot": True, "table.pivot_column": "equipo", "table.cell_column": "puntaje"}, ["entrega"]),
+        "SELECT criterio, equipo, puntaje FROM fis.v_criterios WHERE 1=1 {entrega} {asignatura} ORDER BY entrega, orden, equipo",
+        {"table.pivot": True, "table.pivot_column": "equipo", "table.cell_column": "puntaje"}, ["entrega", "asignatura"]),
     "Commits por semana y equipo": (
         "line",
         "SELECT semana, equipo, sum(commits) AS commits FROM fis.v_commits_semana GROUP BY 1, 2 ORDER BY 1",
@@ -87,12 +89,12 @@ TARJETAS = {
        (SELECT count(*) FROM fis.issues i WHERE i.equipo = e.equipo AND i.es_historia) AS historias,
        (SELECT count(*) FROM fis.pull_requests p WHERE p.equipo = e.equipo AND p.fusionado IS NOT NULL) AS "PR fusionados",
        (SELECT count(*) FROM fis.pipelines w WHERE w.equipo = e.equipo AND w.ultima = 'success') AS "pipelines en verde"
-FROM (SELECT DISTINCT equipo FROM fis.v_revision_actual) e ORDER BY 1""", {}, []),
+FROM (SELECT DISTINCT equipo FROM fis.v_revision_actual WHERE 1=1 {asignatura}) e ORDER BY 1""", {}, ["asignatura"]),
     "Aporte y factor sugerido por integrante": (
         "table",
         """SELECT equipo, login AS integrante, commits, semanas_activas || '/' || semanas_equipo AS semanas,
        issues_cerradas, prs, revisiones, lineas, indice_aporte, factor_sugerido
-FROM fis.v_aporte WHERE 1=1 {equipo} {entrega} ORDER BY equipo, commits DESC""", {}, ["equipo", "entrega"]),
+FROM fis.v_aporte WHERE 1=1 {equipo} {entrega} {asignatura} ORDER BY equipo, commits DESC""", {}, ["equipo", "entrega", "asignatura"]),
     "Criterios de la rúbrica": (
         "table",
         """SELECT entrega_nombre AS entrega, criterio, round(peso * 100) || '%' AS peso, tipo, nivel, puntaje, fuente,
@@ -128,7 +130,7 @@ FROM fis.issues WHERE es_historia {equipo} GROUP BY 1, 2 ORDER BY 1""",
 
 # tablero: (filtros, [(tarjeta, fila, columna, ancho, alto)])   — la rejilla tiene 24 columnas
 TABLEROS = {
-    "FIS · Resumen del curso": (["entrega"], [
+    "FIS · Resumen del curso": (["asignatura", "entrega"], [
         ("Pre-nota sugerida por equipo", 0, 0, 10, 7),
         ("Puntaje sugerido por criterio", 0, 10, 14, 7),
         ("Actividad por equipo", 7, 0, 24, 5),
@@ -152,6 +154,7 @@ def sql_con_filtros(sql: str, filtros: list[str]) -> tuple[str, dict]:
     sql = sql.format(
         equipo=FILTROS["equipo"] if "equipo" in filtros else "",
         entrega=FILTROS["entrega"] if "entrega" in filtros else "",
+        asignatura=FILTROS["asignatura"] if "asignatura" in filtros else "",
         equipo_i="[[AND i.equipo = {{equipo}}]]", entrega_r="[[AND r.entrega_nombre = {{entrega}}]]")
     etiquetas = {f: {"id": str(uuid.uuid5(uuid.NAMESPACE_DNS, f"fis-{f}")), "name": f, "display-name": f.capitalize(),
                      "type": "text"} for f in filtros}
@@ -174,7 +177,8 @@ def tarjetas(db: int, col: int) -> dict[str, int]:
 
 
 def parametro(filtro: str, ids: dict[str, int]) -> dict:
-    tarjeta, campo = {"equipo": ("Equipos", "equipo"), "entrega": ("Entregas", "entrega_nombre")}[filtro]
+    tarjeta, campo = {"equipo": ("Equipos", "equipo"), "entrega": ("Entregas", "entrega_nombre"),
+                      "asignatura": ("Asignaturas", "asignatura")}[filtro]
     extra = {"default": ["Entrega final"]} if filtro == "entrega" else {}
     return {**extra, "id": f"fis_{filtro}", "name": filtro.capitalize(), "slug": filtro, "type": "string/=", "sectionId": "string",
             "values_query_type": "list", "values_source_type": "card",

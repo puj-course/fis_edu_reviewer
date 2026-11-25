@@ -135,21 +135,25 @@ CREATE TABLE IF NOT EXISTS fis.agil_registros (
     ia_estilo numeric, ia_rasgos text, ia_llm numeric, ia_razones text, url text
 );
 
+-- Asignatura de cada revisión (FIS, Bases de Datos…). Las revisiones anteriores a esta columna son de FIS.
+ALTER TABLE fis.revisiones ADD COLUMN IF NOT EXISTS asignatura text NOT NULL DEFAULT 'fis';
+ALTER TABLE fis.revisiones ADD COLUMN IF NOT EXISTS desde date;
+
 -- Vistas para los tableros: siempre la revisión más reciente de cada equipo y entrega.
 CREATE OR REPLACE VIEW fis.v_revision_actual AS
     SELECT DISTINCT ON (repo, entrega) * FROM fis.revisiones ORDER BY repo, entrega, id DESC;
 CREATE OR REPLACE VIEW fis.v_criterios AS
-    SELECT r.equipo, r.entrega, r.entrega_nombre, r.hasta, c.* FROM fis.criterios c JOIN fis.v_revision_actual r ON r.id = c.revision_id;
+    SELECT r.equipo, r.entrega, r.entrega_nombre, r.hasta, c.*, r.asignatura FROM fis.criterios c JOIN fis.v_revision_actual r ON r.id = c.revision_id;
 CREATE OR REPLACE VIEW fis.v_indicadores AS
-    SELECT r.equipo, r.entrega, i.* FROM fis.indicadores i JOIN fis.v_revision_actual r ON r.id = i.revision_id;
+    SELECT r.equipo, r.entrega, i.*, r.entrega_nombre, r.asignatura FROM fis.indicadores i JOIN fis.v_revision_actual r ON r.id = i.revision_id;
 CREATE OR REPLACE VIEW fis.v_aporte AS
-    SELECT r.equipo, r.entrega, a.* FROM fis.aporte a JOIN fis.v_revision_actual r ON r.id = a.revision_id;
+    SELECT r.equipo, r.entrega, a.*, r.entrega_nombre, r.asignatura FROM fis.aporte a JOIN fis.v_revision_actual r ON r.id = a.revision_id;
 CREATE OR REPLACE VIEW fis.v_senales AS
-    SELECT r.equipo, r.entrega, s.* FROM fis.senales s JOIN fis.v_revision_actual r ON r.id = s.revision_id;
+    SELECT r.equipo, r.entrega, s.*, r.entrega_nombre, r.asignatura FROM fis.senales s JOIN fis.v_revision_actual r ON r.id = s.revision_id;
 CREATE OR REPLACE VIEW fis.v_uso_ia AS
-    SELECT r.equipo, r.entrega, r.repo, u.* FROM fis.uso_ia u JOIN fis.v_revision_actual r ON r.id = u.revision_id;
+    SELECT r.equipo, r.entrega, r.repo, u.*, r.entrega_nombre, r.asignatura FROM fis.uso_ia u JOIN fis.v_revision_actual r ON r.id = u.revision_id;
 CREATE OR REPLACE VIEW fis.v_preguntas AS
-    SELECT r.equipo, r.entrega, p.* FROM fis.preguntas p JOIN fis.v_revision_actual r ON r.id = p.revision_id;
+    SELECT r.equipo, r.entrega, p.*, r.entrega_nombre, r.asignatura FROM fis.preguntas p JOIN fis.v_revision_actual r ON r.id = p.revision_id;
 CREATE OR REPLACE VIEW fis.v_commits_semana AS
     SELECT equipo, login, date_trunc('week', fecha)::date AS semana, count(*) AS commits,
            coalesce(sum(adiciones), 0) AS lineas
@@ -218,10 +222,11 @@ class Almacen:
         with self.pg.cursor() as cur:
             cur.execute(
                 """INSERT INTO fis.revisiones (corrida_id, repo, equipo, entrega, entrega_nombre, hasta, pre_nota,
-                       peso_cubierto, integrantes, senales, avisos)
-                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                       peso_cubierto, integrantes, senales, avisos, asignatura, desde)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
                 (self.corrida, repo, equipo, res["entrega"], res["entrega_nombre"], res["hasta"], nota, cubierto,
-                 len(res["aporte"]), len(res["senales"]), json.dumps(res["avisos"], ensure_ascii=False)),
+                 len(res["aporte"]), len(res["senales"]), json.dumps(res["avisos"], ensure_ascii=False),
+                 cfg.get("id", "fis"), ev.get("desde")),
             )
             rid = cur.fetchone()[0]
             for orden, c in enumerate(res["criterios"], 1):

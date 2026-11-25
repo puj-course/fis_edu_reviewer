@@ -27,22 +27,11 @@ from flask import Flask, Response, abort, g, redirect, request, session
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import configuracion, marca, sitio
-from .sitio import E, _hero, _kpis, _tabla, pagina
+from .sitio import TITULOS_CHECK, E, _hero, _kpis, _tabla, pagina
 
 ITERACIONES = 310_000
 MAX_FALLOS, VENTANA_MIN = 5, 5
 ESTADOS = {"pendiente": "pendiente", "en_curso": "en curso", "terminada": "terminada", "fallida": "fallida", "cancelada": "cancelada"}
-TITULOS_CHECK = {
-    "aporte_historias": "Aporte individual en historias", "ceremonias": "Ceremonias ágiles", "cobertura": "Cobertura de pruebas",
-    "codigo_fuente": "Código fuente (evidencia)", "commits_por_sprint": "Commits por sprint", "conventional_commits": "Conventional Commits",
-    "diagramas": "Diagramas de diseño", "docker": "Docker y Docker Compose", "equilibrio": "Equilibrio del equipo",
-    "estructura": "Estructura del repositorio", "gitflow": "GitFlow", "historias_estructura": "Estructura de las historias de usuario",
-    "historias_por_sprint": "Historias por sprint", "hitos": "Milestones", "issues_completas": "Características de las issues",
-    "kanban": "Flujo Kanban", "metricas_docs": "Documentación de métricas", "patrones_gof": "Patrones GoF",
-    "pipeline_docker": "Pipeline de CI/CD con Docker", "pipeline_pruebas": "Pruebas en el pipeline", "pipelines": "Pipelines de GitHub Actions",
-    "postmortem": "Postmortem", "readme": "README", "sms": "Integración de mensajería", "sonar": "SonarQube",
-    "sub_issues": "Sub-issues técnicas", "trazabilidad": "Trazabilidad issue – commit – cierre", "versiones": "Versiones y releases", "wiki": "Wiki",
-}
 
 
 # ---------------------------------------------------------------- contraseñas
@@ -126,8 +115,10 @@ def raiz() -> str:
 
 def responder(titulo: str, cuerpo: str, activo: str = "", estado: int = 200, refrescar: int = 0) -> Response:
     aviso = session.pop("aviso", None)
+    lista = g.get("asignaturas") or []
+    actual = next((a for a in lista if a["id"] == g.get("asig")), None)
     return Response(pagina(titulo, cuerpo, raiz(), activo, g.get("usuario"), aviso[0] if aviso else "",
-                           aviso[1] if aviso else "ok", refrescar), estado)
+                           aviso[1] if aviso else "ok", refrescar, lista, actual, request.path.lstrip("/")), estado)
 
 
 def avisar(texto: str, tipo: str = "ok") -> None:
@@ -165,13 +156,15 @@ def generar_clave() -> str:
 
 
 # ---------------------------------------------------------------- GitHub (estado de los repos)
-_cache_repos: dict = {"t": 0.0, "datos": None, "error": None}
+_cache_repos: dict = {}
 
 
 def repos_del_periodo(cfg: dict) -> tuple[list[dict], str | None]:
-    """Repos del período con su último push en GitHub (cacheado 2 minutos)."""
-    if time.time() - _cache_repos["t"] < 120 and _cache_repos["datos"] is not None:
-        return _cache_repos["datos"], _cache_repos["error"]
+    """Repos del período de una asignatura con su último push en GitHub (cacheado 2 minutos)."""
+    clave = (cfg.get("org"), cfg.get("repo_prefijo"), tuple(cfg.get("repos_excluir") or []))
+    previo = _cache_repos.get(clave)
+    if previo and time.time() - previo["t"] < 120:
+        return previo["datos"], previo["error"]
     datos, error = [], None
     try:
         from .github import GitHub
@@ -183,7 +176,7 @@ def repos_del_periodo(cfg: dict) -> tuple[list[dict], str | None]:
                 datos.append({"repo": r["full_name"], "equipo": r["name"], "push": r.get("pushed_at"), "excluido": r["name"] in excluir})
     except Exception as e:  # sin red o sin token: el portal sigue funcionando
         error = f"No se pudo consultar GitHub: {e}"
-    _cache_repos.update(t=time.time(), datos=datos, error=error)
+    _cache_repos[clave] = {"t": time.time(), "datos": datos, "error": error}
     return datos, error
 
 
@@ -262,7 +255,7 @@ def crear_app() -> Flask:
     if os.environ.get("FIS_PG_DSN") and not app.config.get("TESTING"):
         preparar_base(os.environ["FIS_PG_DSN"])
 
-    publicas = {"ingresar", "salud", "sesion"}
+    publicas = {"ingresar", "salud", "sesion", "favicon"}
 
     @app.teardown_appcontext
     def cerrar(_exc):
@@ -286,6 +279,13 @@ def crear_app() -> Flask:
             return redirect(raiz() + "ingresar" + (f"?siguiente={urllib.parse.quote(siguiente)}" if siguiente else ""))
         if request.method == "POST" and not hmac.compare_digest(request.form.get("csrf", ""), session.get("csrf", "")):
             abort(400)
+        # Asignatura elegida: ?asignatura=<id> la cambia y queda en la sesión.
+        g.asignaturas = configuracion.asignaturas_con(_con())
+        ids = [a["id"] for a in g.asignaturas]
+        pedida = request.args.get("asignatura")
+        if pedida in ids:
+            session["asignatura"] = pedida
+        g.asig = session.get("asignatura") if session.get("asignatura") in ids else (ids[0] if ids else configuracion.ASIGNATURA_DEFECTO)
         return None
 
     @app.after_request
@@ -313,6 +313,11 @@ def crear_app() -> Flask:
     @app.get("/salud")
     def salud():
         return Response("ok\n", mimetype="text/plain")
+
+    @app.get("/favicon.ico")
+    def favicon():
+        svg = urllib.parse.unquote(sitio.FAVICON.split(",", 1)[1])
+        return Response(svg, mimetype="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
 
     @app.get("/_sesion")
     def sesion():
@@ -360,10 +365,15 @@ def crear_app() -> Flask:
             from psycopg.rows import tuple_row
 
             cur.row_factory = tuple_row
-            return sitio.Datos(cur)
+            return sitio.Datos(cur, g.asig)
 
     def cfg():
-        return configuracion.cargar_con(_con())
+        return configuracion.cargar_con(_con(), g.asig)
+
+    def q_asig(sql: str, *args) -> list[dict]:
+        """Consulta filtrada a los equipos de la asignatura elegida (para las páginas de Ágil)."""
+        equipos = {r["equipo"] for r in q("SELECT DISTINCT equipo FROM fis.revisiones WHERE asignatura = %s", g.asig)}
+        return [f for f in q(sql, *args) if "equipo" not in f or f["equipo"] in equipos]
 
     @app.get("/")
     def panorama():
@@ -430,7 +440,7 @@ def crear_app() -> Flask:
         form = f"""<div class="card"><form method="post" action="{r}revisiones" class="f">{campo_csrf()}<div class="campos">
 <div><label for="a">Qué revisar</label><select id="a" name="alcance"><option value="todos">Todos los equipos del período</option>{opciones_rep}</select></div>
 <div><label for="e">Rúbrica</label><select id="e" name="entrega"><option value="auto">La próxima entrega (automático)</option>{opciones_ent}
-<option value="todas">Las tres entregas</option></select></div>
+<option value="todas">Todas las entregas</option></select></div>
 <div><label for="i">Capa de IA</label><select id="i" name="con_ia"><option value="1"{'' if con_ia else ' disabled'}>Con IA (criterios cualitativos y preguntas)</option>
 <option value="0"{'' if con_ia else ' selected'}>Solo indicadores (más rápido)</option></select></div>
 <div><label for="s">Sonar interno</label><select id="s" name="sonar_interno"><option value="1"{'' if hay_sonar else ' disabled'}>Analizar con el perfil del curso</option>
@@ -450,14 +460,16 @@ def crear_app() -> Flask:
                      f'<button class="btn peq">Revisar</button></form>') if not x["excluido"] else '<span class="mut">excluido</span>'
             filas_rep.append([f'<a href="{r}equipos/{E(x["equipo"])}">{E(x["equipo"])}</a>', f"{push:%d/%m/%Y %H:%M}" if push else "—",
                               f"{rev:%d/%m/%Y %H:%M}" if rev else "—", estado, boton])
-        sol = q("SELECT id, creada, usuario, origen, alcance, entrega, con_ia, sonar_interno, estado, inicio, fin FROM portal.solicitudes ORDER BY id DESC LIMIT 40")
+        sol = q("""SELECT id, creada, usuario, origen, alcance, entrega, con_ia, sonar_interno, estado, inicio, fin FROM portal.solicitudes
+                   WHERE asignatura = %s ORDER BY id DESC LIMIT 40""", g.asig)
         filas_sol = [[f'<a href="{r}revisiones/{s["id"]}">#{s["id"]}</a>', f'{s["creada"]:%d/%m %H:%M}', E(s["usuario"]),
                       E(s["alcance"].split("/")[-1] if s["alcance"] != "todos" else "todos"), E(s["entrega"]), ("IA" if s["con_ia"] else "—") + (" · Sonar" if s["sonar_interno"] else ""),
                       chip_estado(s["estado"]),
                       _duracion(s["inicio"], s["fin"])] for s in sol]
         activos = any(s["estado"] in ("pendiente", "en_curso") for s in sol)
-        cuerpo = (_hero("Bajo demanda", "Revisiones", "Lance una revisión cuando quiera verificar si los equipos ya actualizaron su repositorio. "
-                        "Además, el agente hace una revisión programada según la configuración.")
+        cuerpo = (_hero(f"Bajo demanda · {E(c.get('curso', ''))}", "Revisiones",
+                        "Lance una revisión cuando quiera verificar si los equipos ya actualizaron su repositorio. "
+                        "Además, el agente hace una revisión programada según la configuración de cada asignatura.")
                   + form + (f'<div class="flash bad">{E(error)}</div>' if error else "")
                   + "<h2>Estado de los repositorios</h2><p class='mut'>Último push en GitHub frente a la última revisión del agente.</p>"
                   + _tabla(["Equipo", "Último push", "Última revisión", "Estado", ""], filas_rep)
@@ -475,9 +487,9 @@ def crear_app() -> Flask:
             abort(400)
         if alcance != "todos" and not (alcance.startswith(c["org"] + "/") and alcance.split("/")[-1].startswith(c["repo_prefijo"])):
             abort(400)
-        fila = ejecutar("""INSERT INTO portal.solicitudes (usuario, alcance, entrega, con_ia, sonar_interno) VALUES (%s,%s,%s,%s,%s) RETURNING id""",
-                        g.usuario["login"], alcance, entrega, con_ia, sonar)[0]
-        auditar("solicitud_revision", f"#{fila['id']} {alcance} {entrega} ia={con_ia} sonar={sonar}")
+        fila = ejecutar("""INSERT INTO portal.solicitudes (usuario, alcance, entrega, con_ia, sonar_interno, asignatura)
+                           VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""", g.usuario["login"], alcance, entrega, con_ia, sonar, c["id"])[0]
+        auditar("solicitud_revision", f"#{fila['id']} {c['id']} {alcance} {entrega} ia={con_ia} sonar={sonar}")
         avisar(f"Solicitud #{fila['id']} en cola. Esta página se actualiza sola mientras se ejecuta.")
         return redirect(raiz() + f"revisiones/{fila['id']}")
 
@@ -495,12 +507,13 @@ def crear_app() -> Flask:
         cuerpo = (_hero(f'<a href="{r}revisiones">Revisiones</a>', f"Solicitud #{sid}",
                         f"{chip_estado(s['estado'])} · pedida por {E(s['usuario'])} el {s['creada']:%d/%m/%Y %H:%M}"
                         + (f" · {cola} solicitud(es) antes en la cola" if cola else ""), cancelar)
-                  + _kpis([(E(s["alcance"].split("/")[-1]), "alcance"), (E(s["entrega"]), "rúbrica"), ("sí" if s["con_ia"] else "no", "con IA"), ("sí" if s["sonar_interno"] else "no", "Sonar interno"),
+                  + _kpis([(E(s["alcance"].split("/")[-1]), "alcance"), (E(s.get("asignatura") or "fis").upper(), "asignatura"), (E(s["entrega"]), "rúbrica"), ("sí" if s["con_ia"] else "no", "con IA"), ("sí" if s["sonar_interno"] else "no", "Sonar interno"),
                            (_duracion(s["inicio"], s["fin"]), "duración")])
                   + f'<h2>Registro</h2><pre class="log">{E(s["log"] or "Esperando turno…")}</pre>'
                   + (f'<p class="fila" style="justify-content:flex-start;gap:8px"><span class="mut">Resultados actualizados:</span>'
                      f'<a class="btn sec" href="{r}">Panorama</a><a class="btn sec" href="{r}equipos">Equipos</a>'
-                     f'<a class="btn sec" href="{r}agil">Ágil</a><a class="btn sec" href="{r}calidad">Sonar</a></p>'
+                     f'<a class="btn sec" href="{r}agil">Ágil</a><a class="btn sec" href="{r}calidad">Sonar</a>'
+                     f'<a class="btn sec" href="{r}reportes">Reportes</a></p>'
                      if s["estado"] == "terminada" else ""))
         return responder(f"Solicitud #{sid}", cuerpo, "revisiones", refrescar=5 if activa else 0)
 
@@ -522,27 +535,75 @@ def crear_app() -> Flask:
         repos, _ = repos_del_periodo(c)
         equipos = [x["equipo"] for x in repos if not x["excluido"]] or list(d.rev_eq)
         hoy = dt.date.today().isoformat()
+        futuras = [str(x["fecha"]) for x in c["entregas"].values() if str(x["fecha"]) >= hoy]
         tarjetas = []
-        for k, v in sorted(c["entregas"].items(), key=lambda kv: kv[1]["fecha"]):
+        for k, v in sorted(c["entregas"].items(), key=lambda kv: str(kv[1]["fecha"])):
             rub = c["_rubricas"].get(k, {})
             crit = rub.get("criterios", [])
             total = sum(float(x.get("peso", 0)) for x in crit)
             tipos = {t: sum(1 for x in crit if x.get("tipo") == t) for t in configuracion.TIPOS}
             barras = "".join(f'<span>{E(x["nombre"])}</span><b>{float(x["peso"]) * 100:.0f}%</b>'
                              f'<span class="b"><span style="width:{min(float(x["peso"]) * 300, 100):.0f}%"></span></span>' for x in crit)
-            estado = "cerrada" if v["fecha"] < hoy else "próxima" if v["fecha"] == min(x["fecha"] for x in c["entregas"].values() if x["fecha"] >= hoy) else "pendiente"
+            estado = "cerrada" if str(v["fecha"]) < hoy else "próxima" if futuras and str(v["fecha"]) == min(futuras) else "pendiente"
+            desde, hasta = configuracion.ventana(c, k)
+            # Sin JavaScript (la CSP no lo permite): quitar pide un segundo clic dentro de un desplegable.
+            quitar = (f'<details class="enlinea"><summary class="btn peq sec" style="list-style:none">Quitar…</summary>'
+                      f'<form method="post" action="{r}rubricas/{E(k)}/quitar" class="enlinea">{campo_csrf()}'
+                      f'<button class="btn peq peligro">Sí, quitar la entrega y su rúbrica</button></form></details>') if es_admin() and len(c["entregas"]) > 1 else ""
             tarjetas.append(f"""<div class="card ent{' prox' if estado == 'próxima' else ''}"><div class="fila"><h3><a href="{r}rubricas/{E(k)}">{E(rub.get('nombre', k))}</a></h3>
 <span class="chip {'warn' if estado == 'próxima' else 'ok' if estado == 'cerrada' else 'neu'}">{estado}</span></div>
-<div class="mut" style="font-size:13px">Corte {E(v['fecha'])} · {len(crit)} criterios · {total * 100:.0f}% del peso ·
+<div class="mut" style="font-size:13px">Período evaluado: {_periodo(desde, hasta)} · {len(crit)} criterios · {total * 100:.0f}% del peso ·
 {tipos['auto']} auto, {tipos['asistido']} asistidos, {tipos['humano']} del profesor</div><div class="peso">{barras}</div>
-<p style="margin-top:10px"><a class="btn peq sec" href="{r}rubricas/{E(k)}">Ver detalle</a></p></div>""")
-        cuerpo = (_hero(f"Período {E(str(c.get('periodo')))}", "Rúbricas de evaluación",
-                        "Cada rúbrica se aplica a todos los equipos del período en su fecha de corte.")
+<p class="fila" style="margin-top:10px;justify-content:flex-start;gap:6px"><a class="btn peq sec" href="{r}rubricas/{E(k)}">Ver detalle</a>{quitar}</p></div>""")
+        nueva = (f"""<div class="card" style="margin-top:14px"><h3>Agregar una entrega</h3><form method="post" action="{r}rubricas/nueva" class="f">{campo_csrf()}
+<div class="campos"><div><label for="nk">Clave (sin espacios)</label><input id="nk" type="text" name="clave" required pattern="[a-z][a-z0-9_]{{1,23}}" placeholder="entrega4"></div>
+<div><label for="nn">Nombre</label><input id="nn" type="text" name="nombre" required placeholder="Cuarta entrega"></div>
+<div><label for="nf">Fecha de corte</label><input id="nf" type="date" name="fecha" required></div></div>
+<div><button class="btn">Agregar</button> <span class="mut" style="font-size:13px">Se crea con una rúbrica base que luego se completa.</span></div></form></div>"""
+                 if es_admin() else "")
+        cuerpo = (_hero(f"{E(c.get('curso', ''))} · período {E(str(c.get('periodo')))}", "Rúbricas de evaluación",
+                        "Cada rúbrica dice en qué período se evalúa el repositorio y qué se revisa; se aplica a todos los equipos de la asignatura.")
                   + f'<div class="card"><b>Se aplican a {len(equipos)} equipos:</b> '
-                  + ", ".join(f'<a href="{r}equipos/{E(e)}">{E(e)}</a>' for e in equipos)
+                  + (", ".join(f'<a href="{r}equipos/{E(e)}">{E(e)}</a>' for e in equipos) or '<span class="mut">aún no hay repos con el prefijo '
+                     f'<code>{E(c.get("repo_prefijo", ""))}</code></span>')
                   + (f' · <a href="{r}admin">administrar equipos y fechas</a>' if es_admin() else "") + "</div>"
-                  + f'<div class="lin" style="margin-top:14px">{"".join(tarjetas)}</div>')
+                  + f'<div class="lin" style="margin-top:14px">{"".join(tarjetas)}</div>' + nueva)
         return responder("Rúbricas", cuerpo, "rubricas")
+
+    @app.post("/rubricas/nueva")
+    def nueva_entrega():
+        solo_admin()
+        c = cfg()
+        clave, nombre, fecha = (request.form.get(k, "").strip() for k in ("clave", "nombre", "fecha"))
+        try:
+            dt.date.fromisoformat(fecha)
+            valida = configuracion.validar_id(clave) and bool(nombre)
+        except ValueError:
+            valida = False
+        if not valida or clave in c["entregas"]:
+            avisar("No se agregó: revise la clave (minúsculas, sin espacios, única), el nombre y la fecha.", "bad")
+            return redirect("../rubricas")
+        curso = configuracion.sin_rubricas(c)
+        curso["entregas"][clave] = {"rubrica": clave, "fecha": fecha}
+        configuracion.guardar_curso(_con(), curso, g.usuario["login"])
+        configuracion.guardar_rubrica(_con(), c["id"], clave, configuracion.rubrica_base(clave, nombre[:120]), g.usuario["login"])
+        auditar("entrega_agregada", f"{c['id']}:{clave}")
+        avisar(f"Entrega «{E(nombre)}» agregada. Complete su rúbrica.")
+        return redirect(f"../rubricas/{clave}/editar")
+
+    @app.post("/rubricas/<clave>/quitar")
+    def quitar_entrega(clave):
+        solo_admin()
+        c = cfg()
+        if clave not in c["entregas"] or len(c["entregas"]) <= 1:
+            abort(400)
+        curso = configuracion.sin_rubricas(c)
+        curso["entregas"].pop(clave)
+        configuracion.guardar_curso(_con(), curso, g.usuario["login"])
+        configuracion.borrar(_con(), f"rubrica:{c['id']}:{clave}", g.usuario["login"])
+        auditar("entrega_quitada", f"{c['id']}:{clave}")
+        avisar("Entrega quitada. Las revisiones ya hechas se conservan.")
+        return redirect("../../rubricas")
 
     @app.get("/rubricas/<clave>")
     def rubrica(clave):
@@ -561,13 +622,75 @@ def crear_app() -> Flask:
 <span><span class="chip t-{E(x['tipo'])}">{E(x['tipo'])}</span> <b>{float(x['peso']) * 100:.0f}%</b></span></div>
 <div class="mut" style="font-size:13px"><b>Qué verifica el agente:</b> {checks or '—'}{f' · <b>Conceptos:</b> {conceptos}' if conceptos else ''}</div>
 <div class="niveles">{niveles}</div></div>""")
-        editar = f'<a class="btn sec" href="{r}rubricas/{E(clave)}/editar">Editar rúbrica</a>' if es_admin() else ""
-        fecha = c["entregas"].get(clave, {}).get("fecha", "")
-        cuerpo = (_hero(f'<a href="{r}rubricas">Rúbricas</a> · corte {E(fecha)}', E(rub["nombre"]),
+        editar = f'<a class="btn sec" href="{r}rubricas/{E(clave)}/editar">Editar rúbrica (YAML)</a>' if es_admin() else ""
+        ev = rub.get("evaluacion") or {}
+        desde, hasta = configuracion.ventana(c, clave)
+        que = "".join(f"<li>{E(x)}</li>" for x in ev.get("que_se_evalua") or [])
+        alcance = f"""<div class="g2" style="margin-bottom:14px"><div class="card ent prox"><h3>Cuándo se evalúa</h3>
+<p style="margin:0">{_periodo(desde, hasta)}</p><p class="mut" style="font-size:13px;margin:6px 0 0">La actividad (commits, PR, issues) cuenta dentro de
+ese período; los archivos se revisan como estaban en la fecha de corte.</p>
+<p class="mut" style="font-size:13px;margin:6px 0 0"><b>Ramas:</b> {E(", ".join(ev.get("ramas") or []) or "la principal y develop")} ·
+<b>Carpetas del código:</b> {E(", ".join(ev.get("rutas") or []) or "todo el repositorio")}</p></div>
+<div class="card ent"><h3>Qué se evalúa del repositorio</h3><ul class="lst">{que or '<li class="mut">La rúbrica no lo describe todavía.</li>'}</ul></div></div>"""
+        form = ""
+        if es_admin():
+            modo = "fecha" if ev.get("desde") and ev.get("desde") != "corte_anterior" else (ev.get("desde") or "todo")
+            form = f"""<details class="card" style="margin-bottom:14px"><summary>Cambiar período y alcance</summary>
+<form method="post" action="{r}rubricas/{E(clave)}/alcance" class="f" style="margin-top:10px">{campo_csrf()}<div class="campos">
+<div><label for="am">Desde cuándo</label><select id="am" name="modo">
+<option value="todo"{' selected' if modo == 'todo' else ''}>Toda la historia del repositorio</option>
+<option value="corte_anterior"{' selected' if modo == 'corte_anterior' else ''}>Desde el corte de la entrega anterior</option>
+<option value="fecha"{' selected' if modo == 'fecha' else ''}>Desde una fecha</option></select></div>
+<div><label for="ad">Fecha (si eligió «desde una fecha»)</label><input id="ad" type="date" name="desde" value="{E(str(ev.get('desde') or '') if modo == 'fecha' else '')}"></div>
+<div><label for="ah">Fecha de corte</label><input id="ah" type="date" name="hasta" value="{E(str(c['entregas'][clave]['fecha']))}" required></div>
+<div><label for="ar">Ramas (separadas por coma)</label><input id="ar" type="text" name="ramas" value="{E(', '.join(ev.get('ramas') or []))}" placeholder="main, develop"></div>
+<div><label for="ac">Carpetas del código (separadas por coma)</label><input id="ac" type="text" name="rutas" value="{E(', '.join(ev.get('rutas') or []))}" placeholder="src, db, docs"></div></div>
+<div><label for="aq">Qué se evalúa (una línea por punto)</label><textarea id="aq" name="que" style="min-height:120px;font-family:inherit">{E(chr(10).join(ev.get('que_se_evalua') or []))}</textarea></div>
+<div><button class="btn">Guardar</button></div></form></details>"""
+        cuerpo = (_hero(f'<a href="{r}rubricas">Rúbricas</a> · {E(c.get("curso", ""))}', E(rub["nombre"]),
                         f"{len(rub['criterios'])} criterios · {sum(float(x['peso']) for x in rub['criterios']) * 100:.0f}% del peso del curso. "
                         "auto = medible en GitHub · asistido = indicadores + IA · humano = lo decide el profesor.", editar)
-                  + "".join(bloques))
+                  + alcance + form + "".join(bloques))
         return responder(rub["nombre"], cuerpo, "rubricas")
+
+    @app.post("/rubricas/<clave>/alcance")
+    def alcance_rubrica(clave):
+        solo_admin()
+        c = cfg()
+        if clave not in c["_rubricas"]:
+            abort(404)
+        f = request.form
+        lista = lambda texto, sep: [x.strip() for x in texto.split(sep) if x.strip()][:40]
+        ev = {}
+        if f.get("modo") == "corte_anterior":
+            ev["desde"] = "corte_anterior"
+        elif f.get("modo") == "fecha" and f.get("desde"):
+            ev["desde"] = f["desde"]
+        if lista(f.get("ramas", ""), ","):
+            ev["ramas"] = lista(f["ramas"], ",")
+        if lista(f.get("rutas", ""), ","):
+            ev["rutas"] = lista(f["rutas"], ",")
+        if lista(f.get("que", ""), "\n"):
+            ev["que_se_evalua"] = [x[:300] for x in lista(f["que"], "\n")]
+        rub = dict(c["_rubricas"][clave], evaluacion=ev)
+        errores = configuracion.validar_evaluacion(ev)
+        try:
+            dt.date.fromisoformat(f.get("hasta", ""))
+        except ValueError:
+            errores.append("La fecha de corte debe ser AAAA-MM-DD.")
+        if not errores and ev.get("desde") not in (None, "corte_anterior") and ev["desde"] >= f["hasta"]:
+            errores.append("El inicio del período debe ser anterior a la fecha de corte.")
+        if errores:
+            avisar("No se guardó: " + " ".join(E(x) for x in errores), "bad")
+            return redirect(f"../{clave}")
+        configuracion.guardar_rubrica(_con(), c["id"], clave, rub, g.usuario["login"])
+        if f["hasta"] != str(c["entregas"][clave]["fecha"]):
+            curso = configuracion.sin_rubricas(c)
+            curso["entregas"][clave]["fecha"] = f["hasta"]
+            configuracion.guardar_curso(_con(), curso, g.usuario["login"])
+        auditar("cambio_rubrica", f"{c['id']}:{clave} (período y alcance)")
+        avisar("Período y alcance guardados. Se usarán en las próximas revisiones.")
+        return redirect(f"../{clave}")
 
     @app.route("/rubricas/<clave>/editar", methods=["GET", "POST"])
     def editar_rubrica(clave):
@@ -586,8 +709,8 @@ def crear_app() -> Flask:
             except yaml.YAMLError as e:
                 errores = [f"YAML inválido: {e}"]
             if not errores:
-                configuracion.guardar(_con(), f"rubrica:{clave}", nueva, g.usuario["login"])
-                auditar("cambio_rubrica", clave)
+                configuracion.guardar_rubrica(_con(), c["id"], clave, nueva, g.usuario["login"])
+                auditar("cambio_rubrica", f"{c['id']}:{clave}")
                 avisar("Rúbrica guardada. Se usará en las próximas revisiones.")
                 return redirect(f"../{clave}")
         checks = ", ".join(f"<code>{k}</code>" for k in sorted(TITULOS_CHECK))
@@ -596,9 +719,61 @@ def crear_app() -> Flask:
                   + (f'<div class="flash bad"><b>No se guardó:</b><ul class="lst">{"".join(f"<li>{E(x)}</li>" for x in errores)}</ul></div>' if errores else "")
                   + f"""<div class="card"><form method="post" action="" class="f">{campo_csrf()}
 <label for="y">Rúbrica en YAML</label><textarea id="y" name="yaml" spellcheck="false">{E(texto)}</textarea>
-<p class="mut" style="font-size:13px">Verificaciones disponibles: {checks}.</p>
+<p class="mut" style="font-size:13px">Verificaciones disponibles: {checks}.<br>Sección opcional <code>evaluacion</code>:
+<code>desde</code> (fecha o <code>corte_anterior</code>), <code>ramas</code>, <code>rutas</code> y <code>que_se_evalua</code> (listas).</p>
 <div><button class="btn">Guardar</button> <a class="btn sec" href="{r}rubricas/{E(clave)}">Cancelar</a></div></form></div>""")
         return responder("Editar rúbrica", cuerpo, "rubricas")
+
+    # ------------------------------------------------------------ reportes consolidados
+    def _para() -> str:
+        from .reportes import AUDIENCIAS
+
+        p = request.args.get("para", "profesor")
+        return p if p in AUDIENCIAS else "profesor"
+
+    def _pdf(contenido: bytes | None, nombre: str) -> Response:
+        if contenido is None:
+            abort(404)
+        auditar("reporte_pdf", nombre)
+        return Response(contenido, mimetype="application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="{nombre}"'})
+
+    @app.get("/reportes")
+    def reportes():
+        from . import reportes as rp
+
+        return responder("Reportes", rp.pagina_indice(datos(), raiz(), cfg()), "reportes")
+
+    @app.get("/reportes/curso.pdf")
+    def reporte_curso_pdf():
+        from . import reportes as rp
+
+        c = cfg()
+        return _pdf(rp.pdf_curso(datos(), c), f"reporte-{c['id']}-{c.get('periodo', '')}.pdf")
+
+    @app.get("/reportes/equipo/<eq>")
+    def reporte_equipo(eq):
+        from . import reportes as rp
+
+        if eq.endswith(".pdf"):
+            para = _para()
+            return _pdf(rp.pdf_equipo(datos(), eq[:-4], para), f"reporte-{eq[:-4]}-{para}.pdf")
+        cuerpo = rp.pagina_equipo(datos(), raiz(), eq, _para())
+        if cuerpo is None:
+            abort(404)
+        return responder(f"Reporte · {eq}", cuerpo, "reportes")
+
+    @app.get("/reportes/estudiante/<login>")
+    def reporte_estudiante(login):
+        from . import reportes as rp
+
+        if login.endswith(".pdf"):
+            para = _para()
+            return _pdf(rp.pdf_estudiante(datos(), login[:-4], para), f"reporte-{login[:-4]}-{para}.pdf")
+        cuerpo = rp.pagina_estudiante(datos(), raiz(), login, _para())
+        if cuerpo is None:
+            abort(404)
+        return responder(f"Reporte · {login}", cuerpo, "reportes")
 
     # ------------------------------------------------------------ tableros de Metabase
     @app.get("/tableros")
@@ -626,7 +801,7 @@ def crear_app() -> Flask:
     def agil_resumen():
         from . import paginas_agil
 
-        return responder("Ágil", paginas_agil.resumen(q, raiz()), "agil")
+        return responder("Ágil", paginas_agil.resumen(q_asig, raiz()), "agil")
 
     @app.get("/agil/<eq>")
     def agil_equipo(eq):
@@ -635,8 +810,8 @@ def crear_app() -> Flask:
         tipo = request.args.get("tipo", "")
         orden = request.args.get("orden", "fecha")
         abrir = request.args.get("abrir", "")
-        fila = q("SELECT repo FROM fis.agil_resumen WHERE equipo = %s", eq)
-        cuerpo = paginas_agil.equipo(q, raiz(), eq, tipo if tipo in ("planning", "daily", "review", "retro") else "",
+        fila = q_asig("SELECT repo, equipo FROM fis.agil_resumen WHERE equipo = %s", eq)
+        cuerpo = paginas_agil.equipo(q_asig, raiz(), eq, tipo if tipo in ("planning", "daily", "review", "retro") else "",
                                      orden if orden in ("fecha", "ia", "calidad") else "fecha",
                                      int(abrir) if abrir.isdigit() else None, acciones_equipo(fila[0]["repo"] if fila else ""))
         if cuerpo is None:
@@ -702,8 +877,9 @@ def crear_app() -> Flask:
         checks_rep = "".join(f'<label style="font-weight:400"><input type="checkbox" name="incluir" value="{E(x["equipo"])}"'
                              f'{"" if x["equipo"] in excl else " checked"}> {E(x["equipo"])}</label>' for x in repos)
         form = f"""<form method="post" action="{r}admin/curso" class="f">{campo_csrf()}
-<h3>Curso y período</h3><div class="campos">
-<div><label for="cu">Curso</label><input id="cu" type="text" name="curso" value="{E(c.get('curso', ''))}"></div>
+<h3>Asignatura y período</h3><div class="campos">
+<div><label for="cu">Asignatura</label><input id="cu" type="text" name="curso" value="{E(c.get('curso', ''))}"></div>
+<div><label for="si">Sigla</label><input id="si" type="text" name="sigla" maxlength="8" value="{E(c.get('sigla', '') or c['id'].upper())}"></div>
 <div><label for="pe">Período</label><input id="pe" type="text" name="periodo" value="{E(str(c.get('periodo', '')))}"></div>
 <div><label for="or">Organización de GitHub</label><input id="or" type="text" name="org" value="{E(c.get('org', ''))}"></div>
 <div><label for="pr">Prefijo de los repos de equipo</label><input id="pr" type="text" name="repo_prefijo" value="{E(c.get('repo_prefijo', ''))}"></div></div>
@@ -738,8 +914,23 @@ def crear_app() -> Flask:
 <div><label for="nr">Rol</label><select id="nr" name="rol"><option value="colega">Colega (consulta y revisiones)</option><option value="admin">Administrador</option></select></div></div>
 <div><button class="btn">Crear usuario</button> <span class="mut" style="font-size:13px">La contraseña se genera y se muestra una sola vez.</span></div></form>"""
         audit = q("SELECT fecha, usuario, evento, detalle, origen FROM portal.auditoria ORDER BY id DESC LIMIT 30")
-        cuerpo = (_hero("Solo administradores", "Administración del agente")
-                  + f'<div class="card">{form}</div>'
+        lista = configuracion.asignaturas_con(_con())
+        filas_a = [[f'<a href="{r}admin?asignatura={E(a["id"])}"><b>{E(a.get("sigla") or a["id"])}</b></a>', E(a["nombre"]), f"<code>{E(a['id'])}</code>",
+                    '<span class="chip ok">editando</span>' if a["id"] == c["id"] else ""] for a in lista]
+        copiar = "".join(f'<option value="{E(a["id"])}">Copiar las rúbricas de {E(a["nombre"])}</option>' for a in lista)
+        asignaturas = f"""<h2>Asignaturas</h2><p class="mut">Cada asignatura tiene su organización, prefijo de repos, período, entregas y rúbricas.
+Lo que se edita arriba es la asignatura elegida en la barra superior.</p>{_tabla(["Sigla", "Nombre", "Id", ""], filas_a)}
+<div class="card" style="margin-top:12px"><h3>Nueva asignatura</h3><form method="post" action="{r}admin/asignaturas" class="f">{campo_csrf()}<div class="campos">
+<div><label for="ai">Id (minúsculas, sin espacios)</label><input id="ai" type="text" name="id" required pattern="[a-z][a-z0-9_]{{1,23}}" placeholder="bd"></div>
+<div><label for="an">Nombre</label><input id="an" type="text" name="nombre" required placeholder="Bases de Datos"></div>
+<div><label for="as">Sigla</label><input id="as" type="text" name="sigla" required maxlength="8" placeholder="BD"></div>
+<div><label for="ao">Organización de GitHub</label><input id="ao" type="text" name="org" required value="{E(c.get('org', ''))}"></div>
+<div><label for="ap">Prefijo de los repos</label><input id="ap" type="text" name="repo_prefijo" required placeholder="BD_2630_"></div>
+<div><label for="ae">Período</label><input id="ae" type="text" name="periodo" required value="{E(str(c.get('periodo', '')))}"></div>
+<div><label for="ac">Rúbricas iniciales</label><select id="ac" name="copiar"><option value="">Una entrega con rúbrica base</option>{copiar}</select></div></div>
+<div><button class="btn">Crear asignatura</button></div></form></div>"""
+        cuerpo = (_hero(f"Solo administradores · {E(c.get('curso', ''))}", "Administración del agente")
+                  + f'<div class="card">{form}</div>' + asignaturas
                   + "<h2>Usuarios</h2>" + _tabla(["Usuario", "Nombre", "Rol", "Estado", "Último ingreso", ""], filas_u)
                   + f'<div class="card" style="margin-top:12px"><h3>Nuevo usuario</h3>{nuevo}</div>'
                   + "<h2>Auditoría</h2><p class='mut'>Ingresos, solicitudes de revisión y cambios de configuración.</p>"
@@ -752,7 +943,7 @@ def crear_app() -> Flask:
         solo_admin()
         c = configuracion.sin_rubricas(cfg())
         f = request.form
-        for campo in ("curso", "periodo", "org", "repo_prefijo"):
+        for campo in ("curso", "sigla", "periodo", "org", "repo_prefijo"):
             if f.get(campo, "").strip():
                 c[campo] = f[campo].strip()
         for k in c["entregas"]:
@@ -769,10 +960,51 @@ def crear_app() -> Flask:
         if errores:
             avisar("No se guardó: " + " ".join(errores), "bad")
         else:
-            configuracion.guardar(_con(), "curso", c, g.usuario["login"])
-            _cache_repos["t"] = 0
-            auditar("cambio_config", "curso")
+            configuracion.guardar_curso(_con(), c, g.usuario["login"])
+            _renombrar(c)
+            _cache_repos.clear()
+            auditar("cambio_config", f"curso:{c['id']}")
             avisar("Configuración guardada.")
+        return redirect("../admin")
+
+    def _renombrar(c: dict) -> None:
+        """El nombre de la asignatura en la lista sigue al campo `curso` de su configuración."""
+        lista = configuracion.asignaturas_con(_con())
+        for a in lista:
+            if a["id"] == c["id"] and (a["nombre"] != c.get("curso") or (c.get("sigla") and a.get("sigla") != c["sigla"])):
+                a["nombre"] = c.get("curso") or a["nombre"]
+                a["sigla"] = c.get("sigla") or a.get("sigla")
+                configuracion.guardar(_con(), "asignaturas", {"lista": lista}, g.usuario["login"])
+
+    @app.post("/admin/asignaturas")
+    def admin_asignatura():
+        solo_admin()
+        f = request.form
+        aid = f.get("id", "").strip()
+        lista = configuracion.asignaturas_con(_con())
+        campos = {k: f.get(k, "").strip() for k in ("nombre", "sigla", "org", "repo_prefijo", "periodo")}
+        if not configuracion.validar_id(aid) or any(a["id"] == aid for a in lista) or not all(campos.values()):
+            avisar("No se creó: revise el id (minúsculas, único) y complete todos los campos.", "bad")
+            return redirect("../admin")
+        origen = f.get("copiar", "")
+        base = configuracion.cargar_con(_con(), origen) if any(a["id"] == origen for a in lista) else None
+        hoy = dt.date.today()
+        nueva = {k: v for k, v in configuracion.sin_rubricas(base or configuracion.semillas().get("fis", {})).items()}
+        nueva.update(id=aid, curso=campos["nombre"][:120], sigla=campos["sigla"][:8], org=campos["org"], repo_prefijo=campos["repo_prefijo"],
+                     periodo=campos["periodo"], repos_excluir=[], programacion={"activa": False, "intervalo_horas": 24, "con_ia": True, "sonar_interno": False})
+        if base:
+            rubricas = base["_rubricas"]
+        else:
+            nueva["entregas"] = {"entrega1": {"rubrica": "entrega1", "fecha": (hoy + dt.timedelta(days=30)).isoformat()}}
+            rubricas = {"entrega1": configuracion.rubrica_base("entrega1", "Primera entrega")}
+        configuracion.guardar_curso(_con(), nueva, g.usuario["login"])
+        for k, rub in rubricas.items():
+            configuracion.guardar_rubrica(_con(), aid, k, rub, g.usuario["login"])
+        configuracion.guardar(_con(), "asignaturas", {"lista": lista + [{"id": aid, "nombre": nueva["curso"], "sigla": nueva["sigla"]}]},
+                              g.usuario["login"])
+        session["asignatura"] = aid
+        auditar("asignatura_creada", f"{aid} ({nueva['curso']})")
+        avisar(f"Asignatura «{E(nueva['curso'])}» creada. Revise sus fechas, rúbricas y equipos; la revisión programada quedó pausada.")
         return redirect("../admin")
 
     @app.route("/admin/avanzado", methods=["GET", "POST"])
@@ -792,8 +1024,10 @@ def crear_app() -> Flask:
             except yaml.YAMLError as e:
                 errores = [f"YAML inválido: {e}"]
             if not errores:
-                configuracion.guardar(_con(), "curso", nuevo, g.usuario["login"])
-                auditar("cambio_config", "curso (avanzado)")
+                nuevo["id"] = c["id"]
+                configuracion.guardar_curso(_con(), nuevo, g.usuario["login"])
+                _cache_repos.clear()
+                auditar("cambio_config", f"curso:{c['id']} (avanzado)")
                 avisar("Configuración guardada.")
                 return redirect("../admin")
         cuerpo = (_hero(f'<a href="{r}admin">Administración</a>', "Configuración avanzada",
@@ -849,6 +1083,11 @@ def crear_app() -> Flask:
         return redirect("../../../admin")
 
     return app
+
+
+def _periodo(desde: str | None, hasta: str) -> str:
+    fmt = lambda f: dt.date.fromisoformat(str(f)).strftime("%d/%m/%Y")
+    return f"del <b>{fmt(desde)}</b> al <b>{fmt(hasta)}</b>" if desde else f"toda la historia hasta el <b>{fmt(hasta)}</b>"
 
 
 def _duracion(inicio, fin) -> str:

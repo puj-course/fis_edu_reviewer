@@ -1,0 +1,48 @@
+# Rúbrica de ejemplo, Bases de Datos · Entrega 1 (modelado). El profesor la ajusta en el portal.
+entrega: entrega1
+nombre: Modelo conceptual y relacional
+evaluacion:
+  rutas: [db, docs, sql, database]
+  que_se_evalua:
+    - Modelo entidad-relación y su paso al modelo relacional, en docs/ o en la Wiki
+    - Diccionario de datos y normalización hasta 3FN justificada
+    - Repositorio organizado (README, carpetas db/ y docs/) y commits descriptivos
+criterios:
+  - id: organizacion_repositorio
+    nombre: Organización del repositorio
+    peso: 0.15
+    tipo: auto
+    checks: [estructura, readme, conventional_commits]
+    conceptos: [Gestión de configuración, Conventional Commits]
+    niveles:
+      - {nombre: Excelente, rango: [4.0, 5.0], descripcion: "README completo, carpetas db/ y docs/ y commits descriptivos."}
+      - {nombre: Regular, rango: [3.0, 3.9], descripcion: "Estructura parcial o README incompleto."}
+      - {nombre: Deficiente, rango: [1.0, 2.9], descripcion: "Repositorio desorganizado o sin README."}
+  - id: modelo_conceptual
+    nombre: Modelo entidad-relación y relacional
+    peso: 0.45
+    tipo: asistido
+    checks: [modelo_datos]
+    conceptos: [Modelo entidad-relación, Cardinalidad, Modelo relacional, Normalización]
+    niveles:
+      - {nombre: Excelente, rango: [4.0, 5.0], descripcion: "MER y modelo relacional completos y coherentes, con cardinalidades, llaves y diccionario de datos; normalización justificada."}
+      - {nombre: Regular, rango: [3.0, 3.9], descripcion: "Modelos presentes pero incompletos o con inconsistencias entre el MER y el relacional."}
+      - {nombre: Deficiente, rango: [1.0, 2.9], descripcion: "No hay modelo o no corresponde al problema."}
+  - id: aporte_trazabilidad
+    nombre: Aporte individual y trazabilidad
+    peso: 0.20
+    tipo: auto
+    checks: [trazabilidad, equilibrio]
+    conceptos: [Trazabilidad, Trabajo en equipo]
+    niveles:
+      - {nombre: Excelente, rango: [4.0, 5.0], descripcion: "Todos los integrantes aportan de forma regular y el trabajo se liga a issues."}
+      - {nombre: Deficiente, rango: [1.0, 3.9], descripcion: "Aporte concentrado en pocas personas o sin trazabilidad."}
+  - id: sustentacion
+    nombre: Sustentación del modelo
+    peso: 0.20
+    tipo: humano
+    checks: []
+    conceptos: [Decisiones de diseño]
+    niveles:
+      - {nombre: Excelente, rango: [4.0, 5.0], descripcion: "Explican y defienden las decisiones del modelo."}
+      - {nombre: Deficiente, rango: [1.0, 3.9], descripcion: "No explican el modelo que entregaron."}

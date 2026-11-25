@@ -1,4 +1,7 @@
-# Configuración del curso. Es lo único que hay que tocar cada período.
+# Configuración de la asignatura FIS. Es lo único que hay que tocar cada período.
+# Cada archivo config/*.yaml con `id` es una asignatura (ver config/bd.yaml).
+id: fis
+sigla: FIS
 org: puj-course
 curso: Fundamentos de Ingeniería de Software
 periodo: "2630"

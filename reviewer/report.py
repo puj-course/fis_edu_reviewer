@@ -35,6 +35,11 @@ PREGUNTAS = {
     "equilibrio": "¿La distribución del trabajo que muestra el historial coincide con la que acordaron como equipo?",
     "versiones": "¿Qué historias incluye cada versión publicada? ¿Cómo lo sabría un usuario?",
     "postmortem": "¿Cuál fue la causa de fondo del mayor problema que tuvieron, más allá del síntoma?",
+    "modelo_datos": "¿Cada entidad y relación del modelo responde a una regla del negocio? ¿Por qué esa cardinalidad y no otra?",
+    "scripts_sql": "¿Qué dato inválido podría entrar hoy a su base porque falta una restricción, una llave o un índice?",
+    "consultas_sql": "¿Qué preguntas del negocio responde cada consulta? ¿Cuál sería lenta con un millón de filas y por qué?",
+    "migraciones": "Si otra persona clona el repo hoy, ¿cómo llega su base a la misma versión del esquema que la de ustedes?",
+    "codigo_fuente": "¿Qué parte del sistema ya funciona de verdad y cuál está simulada?",
 }
 
 ICONO = {True: "✅", False: "❌", None: "ℹ️"}
