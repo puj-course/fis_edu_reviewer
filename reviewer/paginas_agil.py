@@ -6,7 +6,7 @@ import json
 from collections import defaultdict
 
 from .agil import NOMBRE, ORDEN
-from .sitio import E, _hero, _kpis, _tabla, barra_equipo
+from .sitio import E, _hero, _kpis, _tabla, barra_equipo, seg
 
 CSS_EXTRA = """<style>
 .reg{border:1px solid var(--bd);border-radius:12px;background:var(--card);margin-bottom:10px;box-shadow:var(--sombra)}
@@ -161,8 +161,8 @@ def equipo(q, r: str, eq: str, tipo: str = "", orden: str = "fecha", abrir: int 
 {('<p style="font-size:14px">' + '<br>'.join(detalles) + '</p>') if detalles else ''}
 <pre class="texto">{E(x['texto'] or '(sin texto en la issue)')}</pre>{coms}</div></details>""")
 
-    filtro = lambda t, n: f'<a class="btn peq {"" if tipo == t else "sec"}" href="{base}?tipo={t}&orden={orden}">{n}</a>'
-    ordenar = lambda o, n: f'<a class="btn peq {"" if orden == o else "sec"}" href="{base}?tipo={tipo}&orden={o}">{n}</a>'
+    filtro = lambda t, n: (f"{base}?tipo={t}&amp;orden={orden}", n, tipo == t, "")
+    ordenar = lambda o, n: (f"{base}?tipo={tipo}&amp;orden={o}", n, orden == o, "")
     conteo = defaultdict(int)
     for x in regs:
         conteo[x["tipo"]] += 1
@@ -186,8 +186,7 @@ def equipo(q, r: str, eq: str, tipo: str = "", orden: str = "fecha", abrir: int 
             + "<h2>Sprints</h2>" + _tabla(["Sprint", "Fechas", "Ítems hechos", "Estimación", "Planning", "Dailies", "Review", "Retro"], filas_s)
             + "<h2>Semana a semana</h2>" + semanas
             + f"<h2>Registros ({len(lista)})</h2>"
-            + '<div class="filtros">' + filtro("", f"Todos ({len(regs)})")
-            + "".join(filtro(t, f"{NOMBRE[t]} ({conteo[t]})") for t in ORDEN)
-            + '<span style="width:12px"></span>' + ordenar("fecha", "Por fecha") + ordenar("ia", "Más sospechosos de IA")
-            + ordenar("calidad", "Menor calidad") + "</div>"
+            + '<div class="filtros">' + seg([filtro("", f"Todos ({len(regs)})")] + [filtro(t, f"{NOMBRE[t]} ({conteo[t]})") for t in ORDEN], "Tipo")
+            + '<span style="width:12px"></span>'
+            + seg([ordenar("fecha", "Por fecha"), ordenar("ia", "Más sospechosos de IA"), ordenar("calidad", "Menor calidad")], "Orden") + "</div>"
             + ("".join(tarjetas) or '<p class="mut">Sin registros de este tipo.</p>'))

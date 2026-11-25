@@ -307,7 +307,7 @@ def crear_app() -> Flask:
     def no_existe(_e):
         if g.get("usuario") is None:
             return Response("No encontrado", 404)
-        return responder("No encontrado", _hero("404", "No encontrado", f'<a href="{raiz()}">Volver al panorama</a>'), estado=404)
+        return responder("No encontrado", _hero("404", "No encontrado", f'<a href="{sitio.enlace(raiz(), "panorama")}">Volver al panorama</a>'), estado=404)
 
     # ------------------------------------------------------------ sesión
     @app.get("/salud")
@@ -377,7 +377,7 @@ def crear_app() -> Flask:
 
     @app.get("/")
     def panorama():
-        return responder("Panorama", sitio.panorama(datos(), cfg(), raiz()), "")
+        return responder("Panorama", sitio.panorama(datos(), cfg(), raiz()), "panorama")
 
     @app.get("/agente")
     def agente():
@@ -788,7 +788,7 @@ ese período; los archivos se revisan como estaban en la fecha de corte.</p>
                                                           'Ejecute <code>sh deploy/instalar.sh</code> en el servidor para configurarlos.</div>')
             return responder("Tableros", cuerpo, "tableros")
         actual = next((t for t in lista if t["id"] == tid), lista[0])
-        pestanas = " ".join(f'<a class="btn {"" if t["id"] == actual["id"] else "sec"} peq" href="{r}tableros/{t["id"]}">{E(t["nombre"])}</a>' for t in lista)
+        pestanas = sitio.seg([(f'{r}tableros/{t["id"]}', E(t["nombre"]), t["id"] == actual["id"], "") for t in lista], "Tablero")
         src = f'{r}metabase/embed/dashboard/{token_metabase(mb["secreto"], actual["id"])}#bordered=false&titled=true'
         cuerpo = (_hero("Metabase", "Tableros", "Los mismos datos del agente, con filtros por equipo y entrega.",
                         f'<a class="btn sec peq" href="{r}metabase/">Abrir Metabase completo</a>' if es_admin() else "")

@@ -16,7 +16,7 @@ from collections import defaultdict
 
 from . import marca
 from .report import PREGUNTAS
-from .sitio import (TITULOS_CHECK, Datos, E, _barras_h, _chip_nota, _hero, _kpis, _tabla, barra_equipo, corto, familias_ia)
+from .sitio import (TITULOS_CHECK, Datos, E, _barras_h, _chip_nota, _hero, _kpis, _tabla, barra_equipo, corto, familias_ia, seg)
 
 AUDIENCIAS = {"profesor": "Profesor", "estudiantes": "Estudiantes"}
 ID_DE_TITULO = {v: k for k, v in TITULOS_CHECK.items()}
@@ -95,9 +95,9 @@ def estudiante(d: Datos, login: str) -> dict | None:
 
 def _acciones(r: str, base: str, para: str) -> str:
     """Botones de audiencia y descarga. `base` = ruta del reporte sin extensión, relativa a la raíz."""
-    tabs = "".join(f'<a class="btn peq {"" if k == para else "sec"}" href="{r}{base}?para={k}">Para {n.lower()}</a>'
-                   for k, n in AUDIENCIAS.items())
-    return (f'<div class="rep-acc">{tabs}<a class="btn peq" href="{r}{base}.pdf?para={para}">Descargar PDF</a></div>')
+    tabs = seg([(f"{r}{base}?para={k}", f"Para {n.lower()}", k == para, "") for k, n in AUDIENCIAS.items()], "Versión del reporte")
+    return (f'<div class="rep-acc"><span class="et">Versión</span>{tabs}'
+            f'<a class="btn peq sec" href="{r}{base}.pdf?para={para}">⬇ PDF para {AUDIENCIAS[para].lower()}</a></div>')
 
 
 def _ventana(e: dict) -> str:
@@ -113,15 +113,15 @@ def pagina_indice(d: Datos, r: str, cfg: dict) -> str:
     for eq in sorted(d.rev_eq):
         ult = d.rev_eq[eq][-1]
         n = sum(1 for a in d.ap_eq.get(eq, []) if a["entrega"] == ult["entrega"])
-        filas.append([f'<a href="{r}reportes/equipo/{E(eq)}"><b>{E(eq)}</b></a>', E(ult["entrega_nombre"]), _chip_nota(ult["pre_nota"]), str(n),
+        filas.append([f'<a href="{r}reportes/equipo/{E(eq)}?para=profesor"><b>{E(eq)}</b></a>', E(ult["entrega_nombre"]), _chip_nota(ult["pre_nota"]), str(n),
                       f'<a class="btn peq sec" href="{r}reportes/equipo/{E(eq)}?para=profesor">Profesor</a> '
                       f'<a class="btn peq sec" href="{r}reportes/equipo/{E(eq)}?para=estudiantes">Estudiantes</a> '
-                      f'<a class="btn peq" href="{r}reportes/equipo/{E(eq)}.pdf?para=estudiantes">PDF</a>'])
+                      f'<a class="btn peq sec" href="{r}reportes/equipo/{E(eq)}.pdf?para=estudiantes">⬇ PDF estudiantes</a>'])
     est = []
     for login, eq in sorted(d.equipo_de.items(), key=lambda kv: (kv[1], kv[0].lower())):
-        est.append([f'<a href="{r}reportes/estudiante/{E(login)}">{E(login)}</a>', E(corto(eq)),
+        est.append([f'<a href="{r}reportes/estudiante/{E(login)}?para=estudiantes">{E(login)}</a>', E(corto(eq)),
                     f'<a class="btn peq sec" href="{r}reportes/estudiante/{E(login)}?para=estudiantes">Ver</a> '
-                    f'<a class="btn peq" href="{r}reportes/estudiante/{E(login)}.pdf?para=estudiantes">PDF</a>'])
+                    f'<a class="btn peq sec" href="{r}reportes/estudiante/{E(login)}.pdf?para=estudiantes">⬇ PDF</a>'])
     return (_hero(f"{E(cfg.get('curso', ''))} · período {E(str(cfg.get('periodo', '')))}", "Reportes consolidados",
                   "Cada reporte se ve aquí y se descarga en PDF. La versión <b>para estudiantes</b> es formativa (sin factor individual, "
                   "señales ni preguntas de sustentación); la versión <b>para el profesor</b> trae todo.",

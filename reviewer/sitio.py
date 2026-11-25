@@ -114,11 +114,15 @@ nav .sep{flex:none;width:1px;background:rgba(255,255,255,.25);margin:8px 6px 4px
 .fam .card{border-top:3px solid var(--s1)}.fam .card.masiva{border-top-color:var(--s6)}.fam .card.estilo{border-top-color:var(--s5)}
 .fam .card.ritmo{border-top-color:var(--s3)}.fam .card.directa{border-top-color:var(--bad)}
 .fam .n{font-size:26px;font-weight:700}
-.rep-acc{display:flex;gap:8px;flex-wrap:wrap}
+.rep-acc{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.rep-acc .et{font-size:12px;color:var(--mut);font-weight:700}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--bd);border-radius:9px;overflow:hidden;background:var(--card)}
+.seg a{padding:4px 11px;font-size:13px;font-weight:600;color:var(--acc);text-decoration:none;border-left:1px solid var(--bd)}
+.seg a:first-child{border-left:0}.seg a:hover{background:var(--bg)}
+.seg a.on{background:var(--jav-azul);color:#fff;cursor:default}.seg a.on::before{content:"✓ "}
 .vacio{border:1px dashed var(--bd);border-radius:12px;padding:18px;text-align:center;color:var(--mut)}
 @media (max-width:600px){main{padding:16px 12px 40px}.barra .in{padding:10px 12px 0}.marca .u{display:none}
 .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.hero{align-items:flex-start}.quien{display:none}}
-@media print{.barra,footer,.subnav,.rep-acc,.btn{display:none!important}body{background:#fff}main{max-width:none;padding:0}
+@media print{.barra,footer,.subnav,.rep-acc,.seg,.btn{display:none!important}body{background:#fff}main{max-width:none;padding:0}
 .card,.kpi,.tw{box-shadow:none;break-inside:avoid}}
 """
 
@@ -138,7 +142,7 @@ TITULOS_CHECK = {
 
 
 # Navegación agrupada: primero lo que se analiza, luego los reportes y al final la operación del agente.
-NAV = [("Análisis", [("", "Panorama"), ("equipos", "Equipos"), ("estudiantes", "Estudiantes"), ("agil", "Ágil"),
+NAV = [("Análisis", [("panorama", "Panorama"), ("equipos", "Equipos"), ("estudiantes", "Estudiantes"), ("agil", "Ágil"),
                      ("calidad", "Sonar"), ("ia", "Uso de IA")]),
        ("Reportes", [("reportes", "Reportes"), ("tableros", "Tableros")]),
        ("Operación", [("revisiones", "Revisiones"), ("rubricas", "Rúbricas"), ("agente", "El agente")])]
@@ -152,14 +156,26 @@ def corto(eq: str) -> str:
     return eq.rsplit("_", 1)[-1] if "_" in eq else eq
 
 
+def enlace(r: str, k: str) -> str:
+    """Enlace a una sección. La raíz (Panorama) nunca queda como href vacío: eso recargaría la página actual."""
+    k = "" if k == "panorama" else k
+    return E(f"{r}{k}") if (r or k) else "./"
+
+
+def seg(opciones, etiqueta: str = "") -> str:
+    """Selector con una sola opción elegida. `opciones` = [(href, texto, elegida, title)]."""
+    items = "".join(f'<a href="{h}"{" class=on aria-current=true" if on else ""}{f" title={chr(34)}{E(t)}{chr(34)}" if t else ""}>{x}</a>'
+                    for h, x, on, t in opciones)
+    return f'<span class="seg" role="group"{f" aria-label={chr(34)}{E(etiqueta)}{chr(34)}" if etiqueta else ""}>{items}</span>'
+
+
 def barra_equipo(r: str, eq: str, equipos: list[str], vista: str, repo: str = "", acciones: str = "") -> str:
     """Subnavegación común de las vistas de un equipo: cambiar de equipo sin perder la vista y cambiar de vista."""
     destino = {"resumen": "equipos", "agil": "agil", "reporte": "reportes/equipo"}
-    eqs = "".join(f'<a class="btn peq {"" if e == eq else "sec"}" href="{r}{destino[vista]}/{E(e)}" title="{E(e)}">{E(corto(e))}</a>'
-                  for e in equipos)
-    vistas = (f'<a class="btn peq {"" if vista == "resumen" else "sec"}" href="{r}equipos/{E(eq)}">Resumen y rúbrica</a>'
-              f'<a class="btn peq {"" if vista == "agil" else "sec"}" href="{r}agil/{E(eq)}">Metodología ágil</a>'
-              f'<a class="btn peq {"" if vista == "reporte" else "sec"}" href="{r}reportes/equipo/{E(eq)}">Reporte</a>'
+    eqs = seg([(f"{r}{destino[vista]}/{E(e)}", E(corto(e)), e == eq, e) for e in equipos], "Equipo")
+    vistas = (seg([(f"{r}equipos/{E(eq)}", "Resumen y rúbrica", vista == "resumen", ""),
+                   (f"{r}agil/{E(eq)}", "Metodología ágil", vista == "agil", ""),
+                   (f"{r}reportes/equipo/{E(eq)}", "Reporte", vista == "reporte", "")], "Vista")
               + (f'<a class="btn peq sec" href="https://github.com/{E(repo)}">GitHub ↗</a>' if repo else ""))
     return (f'<div class="subnav"><div class="grupo"><span class="et">Equipo</span>{eqs}</div>'
             f'<div class="grupo"><span class="et">Vista</span>{vistas}{acciones}</div></div>')
@@ -175,7 +191,8 @@ def pagina(titulo: str, cuerpo: str, r: str = "", activo: str = "", usuario: dic
     """
     grupos = NAV + ([("Admin", [("admin", "Administración")])] if usuario and usuario.get("rol") == "admin" else [])
     nav = '<span class="sep"></span>'.join(
-        "".join(f'<a href="{r}{k}"{" class=on" if k == activo else ""}>{n}</a>' for k, n in items) for _, items in grupos)
+        "".join(f'<a href="{enlace(r, k)}"{" class=on aria-current=page" if k == activo else ""}>{n}</a>' for k, n in items)
+        for _, items in grupos)
     quien = (f'<span class="quien"><a href="{r}cuenta" title="Mi cuenta">{E(usuario["nombre"])}</a></span>' if usuario else "")
     salir = (f'<form method="post" action="{r}salir" class="enlinea"><input type="hidden" name="csrf" value="{E(usuario.get("csrf", ""))}">'
              f'<button class="salir">Salir</button></form>') if usuario else ""
@@ -185,7 +202,7 @@ def pagina(titulo: str, cuerpo: str, r: str = "", activo: str = "", usuario: dic
         # Al cambiar de asignatura se vuelve a la sección (no al detalle de un equipo de la otra asignatura).
         seccion = (ruta or "").split("/")[0]
         selector = '<div class="asigs" role="group" aria-label="Asignatura">' + "".join(
-            f'<a class="asig{" on" if a["id"] == asig.get("id") else ""}" href="{r}{E(seccion)}?asignatura={E(a["id"])}" '
+            f'<a class="asig{" on" if a["id"] == asig.get("id") else ""}" href="{enlace(r, seccion)}?asignatura={E(a["id"])}" '
             f'title="{E(a["nombre"])}">{E(a.get("sigla") or a["id"])}</a>' for a in asignaturas) + "</div>"
     curso = E(asig.get("nombre") or marca.CURSO)
     msj = f'<div class="flash {tipo_aviso}" role="status">{aviso}</div>' if aviso else ""
