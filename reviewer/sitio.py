@@ -551,7 +551,13 @@ class Datos:
         self.revisiones = q("SELECT * FROM fis.v_revision_actual ORDER BY equipo, entrega")
         self.vacio = not self.revisiones
         if self.vacio:
-            self.rev_eq, self.equipo_de, self.sonar_eq, self.sonar_int, self.agil = {}, {}, {}, {}, {}
+            # Asignatura sin revisiones todavía: todas las vistas deben poder mostrarse vacías.
+            for nombre in ("rev_eq", "equipo_de", "sonar_eq", "sonar_int", "agil", "actividad", "ap_eq", "crit_eq", "fal_eq",
+                           "hist_eq", "ia_eq", "ia_lg", "nombre_entrega", "preg_lg", "rec_lg", "repo_de", "revisada", "sem_eq",
+                           "sem_lg", "sen_eq", "sen_lg", "top_lg"):
+                setattr(self, nombre, {})
+            self.criterios, self.entregas, self.ia_ceremonias, self.uso_ia = [], [], [], []
+            self.ent_actual = None
             return
         historia = q("""SELECT DISTINCT ON (equipo, entrega, revisada::date) equipo, entrega, entrega_nombre,
                                revisada::date AS dia, pre_nota

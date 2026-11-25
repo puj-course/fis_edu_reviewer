@@ -80,3 +80,21 @@ def test_recomendaciones():
     assert any("regular" in x for x in reportes.recomendaciones({"semanas_activas": 1, "semanas_equipo": 4, "commits": 3}))
     assert reportes.recomendaciones({"semanas_activas": 4, "semanas_equipo": 4, "commits": 9, "issues_cerradas": 2, "prs": 1,
                                      "revisiones": 2, "indice_aporte": 1.0})[0].startswith("Mantener")
+
+
+class _CursorVacio:
+    """Cursor de una asignatura que todavía no tiene revisiones."""
+
+    description = []
+
+    def execute(self, *a):
+        pass
+
+    def fetchall(self):
+        return []
+
+
+def test_asignatura_sin_revisiones_tiene_todas_las_vistas():
+    d = sitio.Datos(_CursorVacio(), "bd")
+    assert d.vacio and d.revisada == {} and d.uso_ia == [] and d.ent_actual is None
+    assert sitio.familias_ia(d) == {}
