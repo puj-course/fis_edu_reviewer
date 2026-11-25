@@ -6,12 +6,13 @@
 | [../ARQUITECTURA.md](../ARQUITECTURA.md) | Quien mantenga el código | Componentes, flujo de una revisión, modelo de datos, verificación de IA, operación, límites y calibración |
 | [INSTALACION.md](INSTALACION.md) | Quien instale el servidor | Requisitos, credenciales, instalación, firewall, carga de entregas pasadas, problemas frecuentes |
 | [GUIA_PROFESOR.md](GUIA_PROFESOR.md) | El profesor | Cómo usar el portal, la pre-nota, el uso de IA y el factor individual; preparar sustentaciones |
+| [PLAN_MEJORAS.md](PLAN_MEJORAS.md) | Profesor y quien mantenga el código | Varias asignaturas, período y alcance de las rúbricas, reportes en PDF, criterios de uso de IA, problemas corregidos y pruebas |
 | [RECORRIDO.md](RECORRIDO.md) | Todos | Capturas anonimizadas de cada página del portal publicado en <https://fis-review.puj-nlp.co/> |
 
 ## Mapa rápido del código
 
 ```
-config/course.yaml ─┐
+config/*.yaml ──────┐   (una asignatura por archivo: course.yaml = FIS, bd.yaml = Bases de Datos)
 rubrics/*.yaml ─────┤
                     ▼
 reviewer/cli.py ── orquesta ──► collect.py  (GitHub: commits, issues, PRs, Actions, Wiki, Projects)
@@ -19,6 +20,7 @@ reviewer/cli.py ── orquesta ──► collect.py  (GitHub: commits, issues, 
                               ├► ia.py       (refina señales de IA abriendo cada commit)
                               ├► qualitative.py + llm.py (DeepSeek: criterios cualitativos y preguntas)
                               ├► report.py   (informes Markdown del equipo y del profesor)
+                              ├► reportes.py (reportes consolidados de curso, equipo y estudiante, en página y PDF)
                               ├► agil.py     (sprints y ceremonias del tablero)
                               ├► sonar_interno.py (SonarQube del curso con el mismo perfil para todos)
                               └► store.py    (PostgreSQL + MongoDB)

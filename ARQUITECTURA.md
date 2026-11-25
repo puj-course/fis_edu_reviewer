@@ -35,6 +35,27 @@ resultado en PostgreSQL y MongoDB, y Metabase lo muestra en dos tableros para el
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
+## Varias asignaturas
+
+El mismo agente revisa varias asignaturas (por ejemplo *Fundamentos de Ingeniería de Software* y *Bases de
+Datos*). Cada una tiene su organización, prefijo de repos, período, entregas, rúbricas, cuentas excluidas y
+revisión programada, guardadas en `portal.config` como `curso:<id>` y `rubrica:<id>:<entrega>`; la lista está
+en `asignaturas`. Cada revisión (`fis.revisiones.asignatura`) y cada solicitud (`portal.solicitudes.asignatura`)
+sabe a qué asignatura pertenece. En el portal, el selector de la barra superior filtra todas las páginas.
+
+Cada rúbrica puede declarar su **período y alcance** en la sección `evaluacion`: `desde` (fecha,
+`corte_anterior` o nada para toda la historia), `ramas`, `rutas` (carpetas donde se busca el código y los
+scripts) y `que_se_evalua` (texto para el profesor y los estudiantes). Con `desde`, los commits, PR e issues
+fuera de la ventana no cuentan; los archivos se revisan siempre en la fecha de corte.
+
+Verificaciones propias de Bases de Datos: `modelo_datos`, `scripts_sql`, `consultas_sql` y `migraciones`.
+
+## Reportes consolidados (`reviewer/reportes.py`)
+
+Pestaña **Reportes**: curso, equipo y estudiante, cada uno como página y en PDF (reportlab). La versión para
+el profesor trae todo; la de estudiantes es formativa (nivel por criterio, qué falta, preguntas guía y su
+actividad), sin factor individual, señales ni preguntas de sustentación.
+
 ## Cómo funciona una revisión
 
 1. **Descubrir repos.** Lista los repos de `puj-course` que empiezan por `repo_prefijo`
@@ -203,6 +224,11 @@ quedó a medias por un reinicio se marca como interrumpida.
 - **Señal indirecta**: commits con bloques grandes de código (2.400+ líneas de una vez, o 500+ líneas a
   menos de 15 minutos del commit anterior). Se abre cada commit marcado y se descartan los archivos
   generados (lockfiles, compilados, imágenes, datos); si lo escrito no llega a 400 líneas, la señal se elimina.
+- **Familias** (`checks.CRITERIOS_IA`, explicadas criterio por criterio en la pestaña Uso de IA):
+  evidencia directa; subida masiva (código en bloque y, desde esta versión, commits con 40+ archivos, que
+  `ia.refinar` reduce a los archivos escritos a mano); estilo de los textos (mensajes de commit con cuerpo de
+  viñetas, etiquetas en negrita o frases de plantilla; descripciones de PR e historias con rasgos de texto
+  generado; ceremonias ágiles); y ritmo de trabajo (última hora, commits muy grandes).
 - **Límite**: ninguna revisión del repositorio puede asegurar que *no* se usó IA, porque copiar código
   desde un chat no deja rastro. Las señales sirven para decidir qué preguntar en la sustentación.
 
@@ -246,8 +272,9 @@ Para la próxima cohorte quedan listos, sin activar:
 | Respaldar PostgreSQL | `docker compose -f deploy/docker-compose.yml exec postgres pg_dump -U fis fis > fis.sql` |
 | Apagar | `docker compose -f deploy/docker-compose.yml down` (los datos quedan en los volúmenes) |
 
-Cambio de período: editar `periodo`, `repo_prefijo`, fechas e `ignorar_usuarios` en
-`config/course.yaml` y volver a ejecutar `sh deploy/instalar.sh`.
+Cambio de período: en el portal, **Administración** (asignatura elegida arriba) → período, prefijo, fechas y
+cuentas excluidas; **Rúbricas** → período y alcance de cada entrega. Una asignatura nueva se crea en
+**Administración → Nueva asignatura**. Los YAML de `config/` solo se usan para sembrar una base vacía.
 
 ## Límites conocidos
 
