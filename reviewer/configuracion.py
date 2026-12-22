@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 
 import yaml
 
@@ -40,6 +41,21 @@ CREATE TABLE IF NOT EXISTS portal.solicitudes (
 );
 ALTER TABLE portal.solicitudes ADD COLUMN IF NOT EXISTS sonar_interno boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS solicitudes_estado ON portal.solicitudes (estado, id);
+
+-- Grupos de cada período. Un estudiante está en un solo grupo por período.
+CREATE SCHEMA IF NOT EXISTS sim;
+CREATE TABLE IF NOT EXISTS sim.equipos (
+    id serial PRIMARY KEY, periodo text NOT NULL, clase text NOT NULL, codigo text NOT NULL, nombre text NOT NULL DEFAULT '',
+    repo text NOT NULL, sistema text NOT NULL DEFAULT '', activo boolean NOT NULL DEFAULT true,
+    creado timestamptz NOT NULL DEFAULT now(), UNIQUE (periodo, clase, codigo), UNIQUE (id, periodo)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS equipos_repo ON sim.equipos (lower(repo));
+CREATE TABLE IF NOT EXISTS sim.integrantes (
+    equipo_id int NOT NULL, periodo text NOT NULL, login text NOT NULL REFERENCES portal.usuarios(login),
+    github text, rol text NOT NULL, PRIMARY KEY (periodo, login),
+    FOREIGN KEY (equipo_id, periodo) REFERENCES sim.equipos (id, periodo)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS integrantes_github ON sim.integrantes (periodo, lower(github));
 """
 
 
@@ -78,10 +94,17 @@ def cargar(dsn: str | None, ruta: str = "config/course.yaml") -> dict:
         return cargar_con(con, ruta)
 
 
+def _filas(con, sql: str, *args) -> list[tuple]:
+    """Filas como tuplas, aunque la conexión (la del portal) las entregue como diccionarios."""
+    from psycopg.rows import tuple_row
+
+    with con.cursor(row_factory=tuple_row) as cur:
+        cur.execute(sql, args)
+        return cur.fetchall()
+
+
 def cargar_con(con, ruta: str = "config/course.yaml") -> dict:
-    with con.cursor() as cur:
-        cur.execute("SELECT clave, valor FROM portal.config")
-        filas = dict(cur.fetchall())
+    filas = dict(_filas(con, "SELECT clave, valor FROM portal.config"))
     if "curso" not in filas:
         cfg = desde_yaml(ruta)
         guardar(con, "curso", {k: v for k, v in cfg.items() if k != "_rubricas"}, "siembra")
@@ -101,6 +124,36 @@ def guardar(con, clave: str, valor: dict, por: str) -> None:
                     (clave, datos, por))
         cur.execute("INSERT INTO portal.config_historial (clave, valor, por) VALUES (%s, %s::jsonb, %s)", (clave, datos, por))
     con.commit()
+
+
+def periodos_anteriores(con) -> list[str]:
+    return [f[0][len("periodo:"):] for f in _filas(con, "SELECT clave FROM portal.config WHERE starts_with(clave, 'periodo:') ORDER BY clave DESC")]
+
+
+def cargar_periodo(con, periodo: str) -> dict | None:
+    """Configuración y rúbricas con que cerró un período anterior."""
+    filas = _filas(con, "SELECT valor FROM portal.config WHERE clave = %s", f"periodo:{periodo}")
+    return {**filas[0][0]["curso"], "_rubricas": filas[0][0]["rubricas"]} if filas else None
+
+
+def validar_periodo_nuevo(actual: dict, nuevo: dict, anteriores: list[str]) -> list[str]:
+    """Errores que mezclarían los datos de dos períodos o dejarían mal las fechas."""
+    errores = validar_curso(nuevo)
+    if errores:
+        return errores
+    if not re.fullmatch(r"[A-Za-z0-9-]{2,12}", str(nuevo["periodo"])):
+        errores.append("El período debe tener de 2 a 12 letras, números o guiones.")
+    if str(nuevo["periodo"]) == str(actual["periodo"]) or str(nuevo["periodo"]) in anteriores:
+        errores.append(f"El período {nuevo['periodo']} ya existe.")
+    a, b = actual["repo_prefijo"], nuevo["repo_prefijo"]
+    if not re.fullmatch(r"[A-Za-z0-9._-]{3,60}", b):
+        errores.append("El prefijo solo admite letras, números, punto, guion y guion bajo.")
+    if a.startswith(b) or b.startswith(a):
+        errores.append("El prefijo debe ser distinto al del período actual: con él se separan los repos de cada período.")
+    fechas = [str(nuevo["entregas"][k]["fecha"]) for k in sorted(nuevo["entregas"])]
+    if fechas != sorted(set(fechas)):
+        errores.append("Las fechas de las entregas deben ir en orden y no repetirse.")
+    return errores
 
 
 def validar_rubrica(r: dict, clave: str) -> list[str]:

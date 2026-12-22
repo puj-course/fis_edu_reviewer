@@ -11,6 +11,14 @@ permissions:
 jobs:
   pytest:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: {POSTGRES_USER: fis, POSTGRES_PASSWORD: prueba, POSTGRES_DB: fis}
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U fis" --health-interval 5s --health-retries 20
+    env:
+      FIS_PG_DSN_PRUEBAS: postgresql://fis:prueba@localhost:5432/fis
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

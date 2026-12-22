@@ -109,7 +109,8 @@ nav .sep{width:1px;background:rgba(255,255,255,.25);margin:6px 6px 0}
 
 # Primero lo que se analiza (de lo general a cada equipo y estudiante); después, la operación del agente.
 NAV = [("", "Panorama"), ("equipos", "Equipos"), ("agil", "Ágil"), ("calidad", "Sonar"), ("estudiantes", "Estudiantes"),
-       ("ia", "Uso de IA"), ("tableros", "Tableros"), None, ("revisiones", "Revisiones"), ("rubricas", "Rúbricas"), ("agente", "El agente")]
+       ("ia", "Uso de IA"), ("tableros", "Tableros"), None, ("revisiones", "Revisiones"), ("rubricas", "Rúbricas"), ("grupos", "Grupos"), ("agente", "El agente")]
+NAV_ESTUDIANTE = [("mi-equipo", "Mi equipo")]
 
 
 def corto(eq: str) -> str:
@@ -132,7 +133,9 @@ def barra_equipo(r: str, eq: str, equipos: list[str], vista: str, repo: str = ""
 def pagina(titulo: str, cuerpo: str, r: str = "", activo: str = "", usuario: dict | None = None, aviso: str = "",
            tipo_aviso: str = "ok", refrescar: int = 0) -> str:
     """Documento completo. `r` = prefijo relativo hasta la raíz del portal ("", "../", ...)."""
-    items = NAV + ([("admin", "Administración")] if usuario and usuario.get("rol") == "admin" else [])
+    rol = (usuario or {}).get("rol")
+    items = NAV + ([("admin", "Administración")] if rol == "admin" else []) if rol in ("admin", "colega") else NAV_ESTUDIANTE
+    pie = "Las notas son sugerencias: la calificación la decide el profesor." if rol in ("admin", "colega") else marca.CURSO
     nav = "".join('<span class="sep"></span>' if it is None else
                   f'<a href="{r}{it[0]}"{" class=on" if it[0] == activo else ""}>{it[1]}</a>' for it in items)
     quien = (f'<span class="quien"><a href="{r}cuenta">{E(usuario["nombre"])}</a></span>' if usuario else "")
@@ -147,7 +150,7 @@ def pagina(titulo: str, cuerpo: str, r: str = "", activo: str = "", usuario: dic
 <span class="c">{marca.CURSO}</span></span></a><div class="fila" style="gap:10px">{quien}{salir}</div></div>
 <nav>{nav}</nav></div></header>
 <main>{msj}{cuerpo}</main><footer>{marca.PRODUCTO} · {marca.FACULTAD}<br>
-Las notas son sugerencias: la calificación la decide el profesor.</footer>
+{pie}</footer>
 </body></html>"""
 
 
@@ -485,12 +488,14 @@ nunca nombres, usuarios ni correos.</p></div></div>""")
 class Datos:
     """Todo lo que muestran las páginas, leído de PostgreSQL en cada petición."""
 
-    def __init__(self, cur):
-        q = lambda sql, *a: _consultar(cur, sql, *a)
+    def __init__(self, cur, prefijo: str = ""):
+        # Solo los equipos del período: el prefijo del repo los distingue.
+        q = lambda sql, *a: [f for f in _consultar(cur, sql, *a) if f["equipo"].startswith(prefijo)]
         self.revisiones = q("SELECT * FROM fis.v_revision_actual ORDER BY equipo, entrega")
         self.vacio = not self.revisiones
         if self.vacio:
             self.rev_eq, self.equipo_de, self.sonar_eq, self.sonar_int, self.agil = {}, {}, {}, {}, {}
+            self.repo_de, self.revisada = {}, {}
             return
         historia = q("""SELECT DISTINCT ON (equipo, entrega, revisada::date) equipo, entrega, entrega_nombre,
                                revisada::date AS dia, pre_nota

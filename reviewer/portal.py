@@ -31,6 +31,9 @@ from .sitio import E, _hero, _kpis, _tabla, pagina
 
 ITERACIONES = 310_000
 MAX_FALLOS, VENTANA_MIN = 5, 5
+PERSONAL = ("admin", "colega")
+# Lo único que puede abrir un estudiante. Toda página nueva queda cerrada para ese rol mientras no se agregue aquí.
+PAGINAS_ESTUDIANTE = {"mi_equipo", "cuenta", "salir"}
 ESTADOS = {"pendiente": "pendiente", "en_curso": "en curso", "terminada": "terminada", "fallida": "fallida", "cancelada": "cancelada"}
 TITULOS_CHECK = {
     "aporte_historias": "Aporte individual en historias", "ceremonias": "Ceremonias ágiles", "cobertura": "Cobertura de pruebas",
@@ -126,6 +129,10 @@ def raiz() -> str:
 
 def responder(titulo: str, cuerpo: str, activo: str = "", estado: int = 200, refrescar: int = 0) -> Response:
     aviso = session.pop("aviso", None)
+    if g.get("periodo_visto"):
+        cuerpo = (f'<div class="aviso" style="margin-bottom:14px">Está viendo el período anterior <b>{E(g.periodo_visto)}</b>. '
+                  f'<form method="post" action="{raiz()}periodos/ver" class="enlinea">{campo_csrf()}'
+                  '<button class="btn peq sec">Volver al período actual</button></form></div>') + cuerpo
     return Response(pagina(titulo, cuerpo, raiz(), activo, g.get("usuario"), aviso[0] if aviso else "",
                            aviso[1] if aviso else "ok", refrescar), estado)
 
@@ -165,12 +172,13 @@ def generar_clave() -> str:
 
 
 # ---------------------------------------------------------------- GitHub (estado de los repos)
-_cache_repos: dict = {"t": 0.0, "datos": None, "error": None}
+_cache_repos: dict = {"t": 0.0, "clave": None, "datos": None, "error": None}
 
 
 def repos_del_periodo(cfg: dict) -> tuple[list[dict], str | None]:
     """Repos del período con su último push en GitHub (cacheado 2 minutos)."""
-    if time.time() - _cache_repos["t"] < 120 and _cache_repos["datos"] is not None:
+    clave = (cfg["org"], cfg["repo_prefijo"])
+    if time.time() - _cache_repos["t"] < 120 and _cache_repos["clave"] == clave:
         return _cache_repos["datos"], _cache_repos["error"]
     datos, error = [], None
     try:
@@ -183,7 +191,7 @@ def repos_del_periodo(cfg: dict) -> tuple[list[dict], str | None]:
                 datos.append({"repo": r["full_name"], "equipo": r["name"], "push": r.get("pushed_at"), "excluido": r["name"] in excluir})
     except Exception as e:  # sin red o sin token: el portal sigue funcionando
         error = f"No se pudo consultar GitHub: {e}"
-    _cache_repos.update(t=time.time(), datos=datos, error=error)
+    _cache_repos.update(t=time.time(), clave=clave, datos=datos, error=error)
     return datos, error
 
 
@@ -235,7 +243,7 @@ button:hover{{background:var(--jav-azul-osc)}}
 <div><span class="n">2</span><div><b>Rúbricas del curso</b><br>indicadores por criterio y pre-nota sugerida con su justificación.</div></div>
 <div><span class="n">3</span><div><b>El profesor decide</b><br>revisiones bajo demanda, preguntas de sustentación y señales de proceso.</div></div></div></div>
 <div class="pie">{facultad}</div></section>
-<section class="form"><form method="post" action="" autocomplete="on"><h2>Ingresar</h2><p class="mut">Acceso para profesores y monitores del curso.</p>
+<section class="form"><form method="post" action="" autocomplete="on"><h2>Ingresar</h2><p class="mut">Acceso para profesores, monitores y estudiantes del curso.</p>
 {mensaje}<input type="hidden" name="csrf" value="{csrf}"><label for="u">Usuario</label>
 <input id="u" name="usuario" autocomplete="username" required autofocus value="{usuario}">
 <label for="c">Contraseña</label><input id="c" name="clave" type="password" autocomplete="current-password" required>
@@ -284,6 +292,11 @@ def crear_app() -> Flask:
         if g.usuario is None:
             siguiente = request.full_path.lstrip("/").rstrip("?")
             return redirect(raiz() + "ingresar" + (f"?siguiente={urllib.parse.quote(siguiente)}" if siguiente else ""))
+        if g.usuario["rol"] not in PERSONAL:
+            if request.endpoint == "panorama":
+                return redirect("mi-equipo")
+            if request.endpoint is not None and request.endpoint not in PAGINAS_ESTUDIANTE:
+                abort(403)
         if request.method == "POST" and not hmac.compare_digest(request.form.get("csrf", ""), session.get("csrf", "")):
             abort(400)
         return None
@@ -301,13 +314,13 @@ def crear_app() -> Flask:
 
     @app.errorhandler(403)
     def prohibido(_e):
-        return responder("Sin permiso", _hero("Acceso restringido", "Sin permiso", "Esta sección es solo para administradores."), estado=403)
+        return responder("Sin permiso", _hero("Acceso restringido", "Sin permiso", "Su cuenta no tiene acceso a esta sección."), estado=403)
 
     @app.errorhandler(404)
     def no_existe(_e):
         if g.get("usuario") is None:
             return Response("No encontrado", 404)
-        return responder("No encontrado", _hero("404", "No encontrado", f'<a href="{raiz()}">Volver al panorama</a>'), estado=404)
+        return responder("No encontrado", _hero("404", "No encontrado", f'<a href="{raiz() or "./"}">Volver al inicio</a>'), estado=404)
 
     # ------------------------------------------------------------ sesión
     @app.get("/salud")
@@ -316,7 +329,10 @@ def crear_app() -> Flask:
 
     @app.get("/_sesion")
     def sesion():
-        return Response(status=204 if g.usuario else 401)
+        # nginx abre Metabase y SonarQube con esta respuesta: solo para profesores y monitores.
+        if g.usuario is None:
+            return Response(status=401)
+        return Response(status=204 if g.usuario["rol"] in PERSONAL else 403)
 
     @app.route("/ingresar", methods=["GET", "POST"])
     def ingresar():
@@ -332,7 +348,7 @@ def crear_app() -> Flask:
         recientes = q("""SELECT count(*) FILTER (WHERE usuario = %s) AS u, count(*) FILTER (WHERE origen = %s) AS ip
                          FROM portal.auditoria WHERE evento = 'ingreso_fallido' AND fecha > now() - make_interval(mins => %s)""",
                       login, request.remote_addr, VENTANA_MIN)[0]
-        if recientes["u"] >= MAX_FALLOS or recientes["ip"] >= MAX_FALLOS * 4:
+        if recientes["u"] >= MAX_FALLOS or recientes["ip"] >= MAX_FALLOS * 10:
             return Response(pagina_ingreso("Demasiados intentos fallidos. Espere unos minutos.", usuario=login), 429)
         filas = q("SELECT login, clave, activo, version FROM portal.usuarios WHERE login = %s", login)
         ok = bool(filas) and filas[0]["activo"] and verificar_clave(clave, filas[0]["clave"])
@@ -355,23 +371,38 @@ def crear_app() -> Flask:
         return redirect("ingresar")
 
     # ------------------------------------------------------------ datos de las revisiones
-    def datos():
+    def cfg_vista():
+        """Configuración del período que se está viendo: el actual o uno anterior elegido en Grupos."""
+        visto = session.get("periodo")
+        anterior = configuracion.cargar_periodo(_con(), visto) if visto else None
+        if anterior is None:
+            session.pop("periodo", None)
+            return cfg()
+        g.periodo_visto = visto
+        return anterior
+
+    def q_vista(sql: str, *args) -> list[dict]:
+        prefijo = cfg_vista()["repo_prefijo"]
+        return [f for f in q(sql, *args) if f["equipo"].startswith(prefijo)]
+
+    def datos(actual: bool = False):
+        prefijo = (cfg() if actual else cfg_vista())["repo_prefijo"]
         with _con().cursor() as cur:
             from psycopg.rows import tuple_row
 
             cur.row_factory = tuple_row
-            return sitio.Datos(cur)
+            return sitio.Datos(cur, prefijo)
 
     def cfg():
         return configuracion.cargar_con(_con())
 
     @app.get("/")
     def panorama():
-        return responder("Panorama", sitio.panorama(datos(), cfg(), raiz()), "")
+        return responder("Panorama", sitio.panorama(datos(), cfg_vista(), raiz()), "")
 
     @app.get("/agente")
     def agente():
-        return responder("El agente", sitio.agente(datos(), cfg(), raiz()), "agente")
+        return responder("El agente", sitio.agente(datos(), cfg_vista(), raiz()), "agente")
 
     @app.get("/ia")
     def ia():
@@ -390,7 +421,7 @@ def crear_app() -> Flask:
 
     def acciones_equipo(repo: str) -> str:
         """Botón para revisar un equipo ya, igual en todas sus vistas."""
-        if not repo:
+        if not repo or g.get("periodo_visto"):
             return ""
         con_ia = bool(os.environ.get("FIS_IA_DISPONIBLE") or os.environ.get("DEEPSEEK_API_KEY"))
         return (f'<form method="post" action="{raiz()}revisiones" class="enlinea">{campo_csrf()}'
@@ -418,7 +449,7 @@ def crear_app() -> Flask:
     def revisiones():
         r = raiz()
         c = cfg()
-        d = datos()
+        d = datos(actual=True)
         repos, error = repos_del_periodo(c)
         opciones_ent = "".join(f'<option value="{E(k)}">{E(c["_rubricas"].get(k, {}).get("nombre", k))} · corte {E(v["fecha"])}</option>'
                                for k, v in sorted(c["entregas"].items(), key=lambda kv: kv[1]["fecha"]))
@@ -626,7 +657,7 @@ def crear_app() -> Flask:
     def agil_resumen():
         from . import paginas_agil
 
-        return responder("Ágil", paginas_agil.resumen(q, raiz()), "agil")
+        return responder("Ágil", paginas_agil.resumen(q_vista, raiz()), "agil")
 
     @app.get("/agil/<eq>")
     def agil_equipo(eq):
@@ -635,8 +666,8 @@ def crear_app() -> Flask:
         tipo = request.args.get("tipo", "")
         orden = request.args.get("orden", "fecha")
         abrir = request.args.get("abrir", "")
-        fila = q("SELECT repo FROM fis.agil_resumen WHERE equipo = %s", eq)
-        cuerpo = paginas_agil.equipo(q, raiz(), eq, tipo if tipo in ("planning", "daily", "review", "retro") else "",
+        fila = q_vista("SELECT equipo, repo FROM fis.agil_resumen WHERE equipo = %s", eq)
+        cuerpo = paginas_agil.equipo(q_vista, raiz(), eq, tipo if tipo in ("planning", "daily", "review", "retro") else "",
                                      orden if orden in ("fecha", "ia", "calidad") else "fecha",
                                      int(abrir) if abrir.isdigit() else None, acciones_equipo(fila[0]["repo"] if fila else ""))
         if cuerpo is None:
@@ -704,9 +735,9 @@ def crear_app() -> Flask:
         form = f"""<form method="post" action="{r}admin/curso" class="f">{campo_csrf()}
 <h3>Curso y período</h3><div class="campos">
 <div><label for="cu">Curso</label><input id="cu" type="text" name="curso" value="{E(c.get('curso', ''))}"></div>
-<div><label for="pe">Período</label><input id="pe" type="text" name="periodo" value="{E(str(c.get('periodo', '')))}"></div>
-<div><label for="or">Organización de GitHub</label><input id="or" type="text" name="org" value="{E(c.get('org', ''))}"></div>
-<div><label for="pr">Prefijo de los repos de equipo</label><input id="pr" type="text" name="repo_prefijo" value="{E(c.get('repo_prefijo', ''))}"></div></div>
+<div><label>Período</label><b>{E(str(c.get('periodo', '')))}</b> · repos <code>{E(c.get('repo_prefijo', ''))}…</code>
+<br><a href="{r}periodos/nuevo">Abrir un período nuevo</a></div>
+<div><label for="or">Organización de GitHub</label><input id="or" type="text" name="org" value="{E(c.get('org', ''))}"></div></div>
 <h3 style="margin-top:8px">Fechas de corte</h3><div class="campos">{filas_ent}</div>
 <h3 style="margin-top:8px">Equipos que se revisan</h3>
 <div class="campos">{checks_rep or '<span class="mut">' + E(error or 'No se encontraron repos con ese prefijo.') + '</span>'}</div>
@@ -721,7 +752,7 @@ def crear_app() -> Flask:
 <div><label for="ps">Con Sonar interno</label><select id="ps" name="prog_sonar"><option value="1"{' selected' if prog.get('sonar_interno', True) else ''}>Sí</option>
 <option value="0"{'' if prog.get('sonar_interno', True) else ' selected'}>No</option></select></div></div>
 <div><button class="btn">Guardar configuración</button> <a class="btn sec" href="{r}admin/avanzado">Configuración avanzada (YAML)</a></div></form>"""
-        usuarios = q("SELECT login, nombre, rol, activo, creado, ultimo_ingreso FROM portal.usuarios ORDER BY rol, login")
+        usuarios = q("SELECT login, nombre, rol, activo, creado, ultimo_ingreso FROM portal.usuarios WHERE rol <> 'estudiante' ORDER BY rol, login")
         filas_u = []
         for u in usuarios:
             propio = u["login"] == g.usuario["login"]
@@ -740,7 +771,7 @@ def crear_app() -> Flask:
         audit = q("SELECT fecha, usuario, evento, detalle, origen FROM portal.auditoria ORDER BY id DESC LIMIT 30")
         cuerpo = (_hero("Solo administradores", "Administración del agente")
                   + f'<div class="card">{form}</div>'
-                  + "<h2>Usuarios</h2>" + _tabla(["Usuario", "Nombre", "Rol", "Estado", "Último ingreso", ""], filas_u)
+                  + f"<h2>Usuarios</h2><p class='mut'>Profesores y monitores. Las cuentas de estudiantes se crean en <a href='{r}grupos'>Grupos</a>.</p>" + _tabla(["Usuario", "Nombre", "Rol", "Estado", "Último ingreso", ""], filas_u)
                   + f'<div class="card" style="margin-top:12px"><h3>Nuevo usuario</h3>{nuevo}</div>'
                   + "<h2>Auditoría</h2><p class='mut'>Ingresos, solicitudes de revisión y cambios de configuración.</p>"
                   + _tabla(["Fecha", "Usuario", "Evento", "Detalle", "Origen"],
@@ -752,7 +783,7 @@ def crear_app() -> Flask:
         solo_admin()
         c = configuracion.sin_rubricas(cfg())
         f = request.form
-        for campo in ("curso", "periodo", "org", "repo_prefijo"):
+        for campo in ("curso", "org"):
             if f.get(campo, "").strip():
                 c[campo] = f[campo].strip()
         for k in c["entregas"]:
@@ -835,7 +866,7 @@ def crear_app() -> Flask:
             abort(404)
         auditar("usuario_" + ("activado" if fila[0]["activo"] else "desactivado"), login)
         avisar(f"Usuario {E(login)} {'activado' if fila[0]['activo'] else 'desactivado'}.")
-        return redirect("../../../admin")
+        return redirect(raiz() + (destino_seguro(request.form.get("volver", "")) or "admin"))
 
     @app.post("/admin/usuarios/<login>/clave")
     def admin_clave(login):
@@ -846,7 +877,11 @@ def crear_app() -> Flask:
             abort(404)
         auditar("clave_restablecida", login)
         avisar(f"Nueva contraseña para <b>{E(login)}</b>: <code>{E(clave)}</code> — no se volverá a mostrar.")
-        return redirect("../../../admin")
+        return redirect(raiz() + (destino_seguro(request.form.get("volver", "")) or "admin"))
+
+    from . import grupos
+
+    grupos.registrar(app, cfg, cfg_vista)
 
     return app
 

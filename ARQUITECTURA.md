@@ -186,6 +186,21 @@ La sesión es una cookie firmada (HttpOnly, SameSite=Lax, Secure detrás de HTTP
 la base en cada petición: desactivar un usuario o cambiarle la contraseña cierra sus sesiones.
 Los formularios llevan token CSRF; tras 5 intentos fallidos en 5 minutos la cuenta espera.
 
+### Períodos, grupos y estudiantes (`reviewer/grupos.py`)
+
+| Tabla | Qué guarda |
+|---|---|
+| `sim.equipos` | grupos por período y clase: código, nombre, repo, sistema asignado y si está activo |
+| `sim.integrantes` | estudiante, grupo, cuenta de GitHub y rol; la base impide estar en dos grupos del mismo período |
+| `portal.config` → `periodo:<código>` | configuración y rúbricas con que cerró cada período |
+
+Hay tres roles: `admin`, `colega` y `estudiante`. Para `estudiante` todo está cerrado salvo lo que figure en
+`PAGINAS_ESTUDIANTE` (`portal.py`), así que una página nueva nace cerrada. Su equipo se toma de la cuenta, nunca
+de la dirección. `/_sesion`, con la que nginx abre Metabase y SonarQube, responde 403 a los estudiantes.
+
+Las páginas del profesor muestran un período a la vez, según el prefijo de los repos. Los anteriores se abren
+desde **Grupos**, solo para consulta. Los tableros de Metabase no filtran por período: se elige el equipo.
+
 ### Revisiones bajo demanda (`reviewer/trabajador.py`)
 
 El contenedor `revisor` es un trabajador que toma las solicitudes de `portal.solicitudes` en orden,
@@ -246,13 +261,13 @@ Para la próxima cohorte quedan listos, sin activar:
 | Respaldar PostgreSQL | `docker compose -f deploy/docker-compose.yml exec postgres pg_dump -U fis fis > fis.sql` |
 | Apagar | `docker compose -f deploy/docker-compose.yml down` (los datos quedan en los volúmenes) |
 
-Cambio de período: editar `periodo`, `repo_prefijo`, fechas e `ignorar_usuarios` en
-`config/course.yaml` y volver a ejecutar `sh deploy/instalar.sh`.
+Cambio de período: portal → **Grupos → Abrir un período nuevo**. `config/course.yaml` solo siembra la base la
+primera vez; después manda lo que se guarda en el portal.
 
 ## Límites conocidos
 
 - Las fechas de corte salen de la programación académica de la universidad: hay que actualizarlas en
-  `config/course.yaml` al inicio de cada período.
+  el portal al abrir cada período.
 - Los tableros Projects solo se leen si el token tiene **Projects: lectura** a nivel de organización.
 - La cobertura solo se lee si el proyecto está en SonarCloud y es público.
 - Diagramas y patrones se detectan por nombres y menciones; su calidad la juzga la IA y la

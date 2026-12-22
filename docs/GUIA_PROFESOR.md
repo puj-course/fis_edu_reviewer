@@ -30,6 +30,8 @@ de la base de datos. En [RECORRIDO.md](RECORRIDO.md) hay una captura de cada pá
 | Ver los tableros de Metabase | **Tableros** (incrustados, con filtros por equipo y entrega) |
 | Revisar la calidad del código con las mismas reglas para todos | **Sonar**: comparación del análisis interno frente al Sonar de cada equipo y, debajo, el SonarQube del curso incrustado. Pida la revisión con «Sonar interno»: analiza el commit de la fecha de corte, aunque el equipo no tenga Sonar |
 | Cambiar fechas de corte, equipos o la revisión programada | **Administración** |
+| Crear los grupos, sus integrantes y las cuentas de los estudiantes | **Grupos** |
+| Abrir un período nuevo o consultar uno anterior | **Grupos** |
 | Dar acceso a un colega | **Administración → Nuevo usuario** (la contraseña se muestra una sola vez) |
 | Cambiar su contraseña | Su nombre, arriba a la derecha → **Mi cuenta** |
 
@@ -87,11 +89,15 @@ lectura, así que no se pueden dañar los datos desde ahí.
 
 ## Cada período
 
-1. Actualizar en `config/course.yaml`: `periodo`, `repo_prefijo`, fechas de las tres entregas (de la
-   programación académica) y `ignorar_usuarios` si hay cuentas nuevas del curso.
-2. Regenerar el token de GitHub si está por vencer.
-3. En el servidor: `git pull && sh deploy/instalar.sh`.
-4. Para la nueva cohorte, decidir si se activan la retroalimentación semanal a los equipos
+1. Regenerar el token de GitHub si está por vencer.
+2. **Grupos → Abrir un período nuevo**: código, prefijo de los repos y fechas de las tres entregas (de la
+   programación académica). El período que cierra queda archivado y se puede consultar en la misma página.
+3. **Grupos → Crear grupos**: número de clase y cuántos grupos. El portal los registra, pero no crea los
+   repos en GitHub; la columna «GitHub» indica cuáles ya existen.
+4. Entrar a cada grupo y pegar sus integrantes, uno por línea: `usuario; nombre; usuario de GitHub; rol`.
+   Las contraseñas se muestran una sola vez. Cada estudiante ve únicamente **Mi equipo**.
+5. En **Administración**, agregar las cuentas nuevas que no son de estudiantes (monitores).
+6. Para la nueva cohorte, decidir si se activan la retroalimentación semanal a los equipos
    (`--publicar`) y las plantillas de `plantilla-equipo/` en `Repository_Template_FIS`.
 
 ## Cómo leer la pestaña Ágil
