@@ -4,6 +4,7 @@
   portal muestra el avance en vivo. Se puede cancelar desde el portal.
 - Si la revisión programada está activa (configuración del curso → `programacion`), encola una
   revisión automática cada `intervalo_horas`.
+- Cuando no hay revisiones pendientes, compara las actas que entregaron los equipos con el caso.
 
     python -m reviewer trabajador
 """
@@ -17,7 +18,7 @@ import sys
 import threading
 import time
 
-from . import configuracion
+from . import comprension, configuracion
 
 ESPERA = 10  # segundos entre consultas a la cola
 
@@ -119,6 +120,8 @@ def ejecutar() -> None:
             s = tomar(con)
             if s:
                 correr(con, *s)
+                continue
+            if comprension.atender(con):
                 continue
         except Exception as e:  # la base se reinició o perdió la conexión: reintentar
             print(f"Error del trabajador: {type(e).__name__}: {e}", flush=True)

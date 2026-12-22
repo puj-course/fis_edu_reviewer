@@ -59,3 +59,4 @@ simulador:
   horas_cancelar: 12     # antelación mínima para cancelar
   preguntas_minimas: 5   # preparadas al reservar; en la entrevista no hay límite
   dias_agenda: 14        # con cuántos días de anticipación se puede reservar
+  horas_acta: 48         # plazo para entregar el acta, desde que termina la entrevista

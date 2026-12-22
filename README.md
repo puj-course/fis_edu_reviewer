@@ -39,6 +39,7 @@ reviewer/marca.py       identidad visual Javeriana / FIS
 .github/workflows/      revisión programada (lunes 6 a. m.) y pruebas
 plantilla-equipo/       archivos para copiar a Repository_Template_FIS
 deploy/                 Docker Compose para correrlo en un servidor propio
+deploy/pruebas/         copia de pruebas con datos inventados (ver docs/GUIA_PROFESOR.md, «Probar el agente»)
 ```
 
 Cada criterio de la rúbrica tiene un tipo:

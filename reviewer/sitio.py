@@ -134,7 +134,7 @@ def pagina(titulo: str, cuerpo: str, r: str = "", activo: str = "", usuario: dic
            tipo_aviso: str = "ok", refrescar: int = 0) -> str:
     """Documento completo. `r` = prefijo relativo hasta la raíz del portal ("", "../", ...)."""
     rol = (usuario or {}).get("rol")
-    items = NAV + ([("admin", "Administración")] if rol == "admin" else []) if rol in ("admin", "colega") else NAV_ESTUDIANTE
+    items = NAV + ([("pruebas", "Pruebas"), ("admin", "Administración")] if rol == "admin" else []) if rol in ("admin", "colega") else NAV_ESTUDIANTE
     pie = "Las notas son sugerencias: la calificación la decide el profesor." if rol in ("admin", "colega") else marca.CURSO
     nav = "".join('<span class="sep"></span>' if it is None else
                   f'<a href="{r}{it[0]}"{" class=on" if it[0] == activo else ""}>{it[1]}</a>' for it in items)

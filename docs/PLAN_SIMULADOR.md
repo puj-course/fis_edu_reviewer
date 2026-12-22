@@ -1,7 +1,7 @@
 # Plan: simulador de clientes y Product Owner
 
-Estado: las fases 1 (períodos, grupos y acceso) y 2 (casos configurables) están construidas. Falta completar el
-contenido del caso (fase 0). Las demás son una propuesta.
+Estado: las fases 1 a 4 están construidas. Falta que el profesor apruebe el contenido del caso (fase 0) y comprobar
+las comparaciones de la fase 4 contra una revisión manual. Las fases 5 y 6 son una propuesta.
 
 Este repositorio es público. Por eso el plan no incluye reglas ni soluciones del caso: ese material se
 carga en la base de datos desde el portal y nunca se versiona aquí.
@@ -94,7 +94,7 @@ inventar una regla distinta para cada equipo.
 ### 3.4 El acta la escribe el equipo
 
 El sistema guarda la transcripción, pero no genera el acta. El equipo la escribe en un plazo configurable
-(48 h propuesto). Si la generara el sistema, se perdería el ejercicio y también la evidencia de comprensión.
+(48 h). Si la generara el sistema, se perdería el ejercicio y también la evidencia de comprensión.
 
 ### 3.5 El Product Owner acompaña, no califica
 
@@ -132,7 +132,9 @@ Después puede salir sola, si así se configura. La nota siempre es del profesor
 | `sim.asistencias` | quién entró a cada cita |
 | `sim.mensajes` | cita, autor, texto y hora |
 | `sim.hechos_obtenidos` | equipo, hecho, nivel (mencionado u obtenido), cita y mensaje que lo desbloqueó |
-| `sim.actas` | cita, versión, contenido y fecha de entrega |
+| `sim.actas` | cita, versión, contenido, entrega (a tiempo o tarde) y comparación con el caso |
+| `sim.historias` | equipo, historia de GitHub, hechos que recoge y quién lo decidió |
+| `sim.pruebas`, `sim.pruebas_turnos` | conversaciones de prueba del profesor; no cuentan para ningún equipo |
 | `sim.plan_semanal` | período, sistema, semana e hitos esperados |
 | `sim.seguimientos` | equipo, semana, dictamen, borrador o publicado y quién aprobó |
 
@@ -209,7 +211,7 @@ de la entrega 1 ya menciona y hoy es difícil de observar.
 | **1. Períodos, equipos y acceso** | Asistente de período, registro de equipos e integrantes, rol `estudiante`, cierre de `/_sesion` | Hay pruebas que confirman que un estudiante recibe 403 en todas las páginas del profesor, Metabase y Sonar |
 | **2. Casos configurables** | Importar, editar, validar, versionar y publicar un caso desde el portal | El caso se carga sin tocar código y otro caso pequeño también |
 | **3. Agenda y entrevista** (construida) | Reservas, sala de conversación, reloj, transcripción, registro de hechos | Un equipo de prueba hace una entrevista completa de una hora |
-| **4. Acta y comprensión** | Editor del acta, comparación con los hechos y con las issues, vistas del profesor | La matriz coincide con una revisión manual de tres actas de prueba |
+| **4. Acta y comprensión** (construida) | Editor del acta, comparación con los hechos y con las issues, vistas del profesor | La matriz coincide con una revisión manual de tres actas de prueba |
 | **5. Product Owner** | Plan semanal, reunión, revisión automática y aprobación del profesor | Produce el seguimiento de una semana real y el profesor lo aprueba sin reescribirlo |
 | **6. Ensayo** | Entrevistas simuladas (buena, mala y tramposa) y ajuste | Ninguna entrevista tramposa obtiene hechos sin preguntar; la mala obtiene claramente menos que la buena |
 

@@ -223,7 +223,7 @@ repositorio es público: `config/caso_ejemplo.yaml` es un ejemplo de otro tema q
 
 Cada pregunta hace dos llamadas a DeepSeek. El **selector** recibe los temas de ese cliente y devuelve
 identificadores; el servidor descarta los que no le corresponden y admite dos por turno. El **cliente** recibe su
-personaje, la conversación y solo lo que se desbloqueó. El requisito de referencia no se envía en ninguna.
+personaje, la conversación y solo lo que se desbloqueó. El requisito de referencia no se envía en ninguna de las dos.
 
 - La hora la da la base. Las reservas pasan de a una por un bloqueo, y un índice único impide repetir la hora.
 - Se atiende una pregunta por equipo a la vez, sin mantener abierta la transacción mientras responde DeepSeek.
@@ -233,12 +233,32 @@ personaje, la conversación y solo lo que se desbloqueó. El requisito de refere
 - El contenedor `portal` recibe por esto la clave de DeepSeek, y gunicorn usa hilos.
 - Las reglas (`simulador` en la configuración del curso) se editan en la página «Entrevistas».
 
+### Actas y comprensión (`reviewer/comprension.py` y `reviewer/paginas_acta.py`)
+
+`sim.actas` guarda cada versión del acta y su comparación; `sim.historias`, la de cada historia de GitHub.
+
+- El equipo escribe el acta cuando termina la cita. Un borrador guardado sobre una versión vieja se rechaza sin perder
+  lo escrito. Corregir un acta entregada crea otra versión, dentro del plazo (`horas_acta`) o si el profesor lo permite.
+- El trabajador compara las actas entregadas, hasta tres intentos. El profesor puede hacerlo antes desde el acta.
+- A DeepSeek se envían los requisitos del equipo, lo que dijo el cliente y los hechos del sistema **con su requisito de
+  referencia**. Es el único punto donde la referencia sale del servidor; el resultado solo lo ve el personal del curso.
+- «Respaldado» exige una frase del cliente que esté en la transcripción. Si no está, queda «por verificar».
+- Lo que corrige el profesor se conserva al volver a comparar.
+- Las historias se leen de GitHub cuando el profesor lo pide, y solo se comparan las nuevas o cambiadas.
+
+### Pruebas del agente (`reviewer/paginas_pruebas.py` y `deploy/pruebas/`)
+
+La página «Pruebas» (administradores) llama al mismo `entrevista.responder` que las entrevistas y guarda en
+`sim.pruebas_turnos` lo que se envió, lo que se recibió y el tiempo. `deploy/pruebas/` levanta una copia separada con
+datos inventados y su propia base, solo en `127.0.0.1`.
+
 ### Revisiones bajo demanda (`reviewer/trabajador.py`)
 
 El contenedor `revisor` es un trabajador que toma las solicitudes de `portal.solicitudes` en orden,
 ejecuta `revisar` o `revisar-todos` y guarda la salida en la base cada 2 segundos (el portal la
 muestra en vivo). Revisa la marca de cancelación con la misma frecuencia. Si la revisión programada
-está activa, encola una revisión de todos los equipos cada `intervalo_horas`. Una solicitud que
+está activa, encola una revisión de todos los equipos cada `intervalo_horas`. Sin revisiones en cola, compara las
+actas pendientes. Una solicitud que
 quedó a medias por un reinicio se marca como interrumpida.
 
 ## Cómo se verifica el uso de IA (`checks.evidencias_ia` y `reviewer/ia.py`)

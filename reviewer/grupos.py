@@ -251,6 +251,7 @@ def registrar(app, cfg, cfg_vista) -> None:
         if p.q("SELECT 1 FROM sim.citas WHERE equipo_id = %s", eid):
             p.avisar("El grupo tiene entrevistas registradas: déjelo inactivo en lugar de eliminarlo.", "bad")
             return redirect(f"../{eid}")
+        p.ejecutar("DELETE FROM sim.historias WHERE equipo_id = %s", eid)
         p.ejecutar("DELETE FROM sim.equipos WHERE id = %s", eid)
         p.auditar("grupo_eliminado", f"{e['periodo']} {e['clase']} {e['codigo']}")
         p.avisar("Grupo eliminado.")

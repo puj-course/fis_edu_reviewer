@@ -89,6 +89,32 @@ CREATE TABLE IF NOT EXISTS sim.hechos_obtenidos (
     cita_id int NOT NULL REFERENCES sim.citas (id), hecho text NOT NULL, nivel text NOT NULL CHECK (nivel IN ('mencionado', 'obtenido')),
     mensaje_id bigint NOT NULL REFERENCES sim.mensajes (id), PRIMARY KEY (cita_id, hecho, nivel)
 );
+
+-- Acta que escribe el equipo. Una versión entregada no cambia: corregirla crea otra.
+-- `cotejo` tiene una entrada por requisito, en el mismo orden (ver comprension.py).
+CREATE TABLE IF NOT EXISTS sim.actas (
+    id serial PRIMARY KEY, cita_id int NOT NULL REFERENCES sim.citas (id), version int NOT NULL, contenido jsonb NOT NULL,
+    rev int NOT NULL DEFAULT 1, guardada timestamptz NOT NULL DEFAULT now(), guardada_por text NOT NULL,
+    entregada timestamptz, entregada_por text, tarde boolean NOT NULL DEFAULT false, reabierta boolean NOT NULL DEFAULT false,
+    cotejo jsonb, cotejo_estado text NOT NULL DEFAULT '' CHECK (cotejo_estado IN ('', 'pendiente', 'en_curso', 'listo', 'fallido')),
+    cotejo_desde timestamptz, intentos int NOT NULL DEFAULT 0, UNIQUE (cita_id, version)
+);
+-- Historias de usuario del repo del equipo y los hechos del caso que recogen.
+CREATE TABLE IF NOT EXISTS sim.historias (
+    equipo_id int NOT NULL REFERENCES sim.equipos (id), numero int NOT NULL, titulo text NOT NULL, estado text NOT NULL, huella text NOT NULL,
+    hechos jsonb NOT NULL, nota text NOT NULL DEFAULT '', por text NOT NULL, revisada timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (equipo_id, numero)
+);
+
+-- Entorno de pruebas del profesor: conversaciones con el agente que no cuentan para ningún equipo.
+CREATE TABLE IF NOT EXISTS sim.pruebas (
+    id serial PRIMARY KEY, caso_id int NOT NULL REFERENCES sim.casos (id) ON DELETE CASCADE, sistema text NOT NULL, cliente text NOT NULL,
+    login text NOT NULL, creada timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS sim.pruebas_turnos (
+    id serial PRIMARY KEY, prueba_id int NOT NULL REFERENCES sim.pruebas (id) ON DELETE CASCADE, pregunta text NOT NULL,
+    respuesta text NOT NULL DEFAULT '', clase text NOT NULL DEFAULT '', hechos jsonb NOT NULL DEFAULT '[]', traza jsonb NOT NULL DEFAULT '[]',
+    error text NOT NULL DEFAULT '', hora timestamptz NOT NULL DEFAULT now()
+);
 """
 
 

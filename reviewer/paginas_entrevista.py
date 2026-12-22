@@ -13,22 +13,27 @@ import time
 
 from flask import Response, abort, g, redirect, request
 
-from . import configuracion, entrevista as en, paginas_caso, portal as p
+from . import comprension as co, configuracion, entrevista as en, paginas_caso, portal as p
 from .caso import CALIDADES, DIAS, TIPOS, hechos_de, nombre_sistema
+from .github import GitHubError
 from .sitio import CSS, E, _hero, _kpis, _tabla
 
 # Horas locales sin zona: la base convierte con la zona de la sesión y también da la hora actual.
 CITAS = """SELECT c.id, c.equipo_id, c.periodo, c.sistema, c.cliente, c.modulo, c.objetivo, c.preguntas, c.creada_por, c.devuelta, c.abierta,
-  c.inicio::timestamp AS inicio, c.fin::timestamp AS fin, c.cierre::timestamp AS cierre, c.cancelada, c.cerrada, localtimestamp AS ahora,
-  e.clase, e.codigo, e.nombre AS equipo, coalesce(m.respondidas, 0) AS respondidas, coalesce(m.fallidas, 0) AS fallidas
+  c.inicio::timestamp AS inicio, c.fin::timestamp AS fin, c.cierre::timestamp AS cierre, c.cancelada, c.cerrada, c.cerrada::timestamp AS cerrada_local, localtimestamp AS ahora,
+  e.clase, e.codigo, e.nombre AS equipo, coalesce(m.respondidas, 0) AS respondidas, coalesce(m.fallidas, 0) AS fallidas,
+  a.actas, a.acta_entregada, a.acta_tarde
   FROM sim.citas c JOIN sim.equipos e ON e.id = c.equipo_id LEFT JOIN (
     SELECT cita_id, count(*) FILTER (WHERE estado = 'listo') AS respondidas, count(*) FILTER (WHERE estado = 'fallido') AS fallidas
-    FROM sim.mensajes WHERE de = 'equipo' GROUP BY cita_id) m ON m.cita_id = c.id """
+    FROM sim.mensajes WHERE de = 'equipo' GROUP BY cita_id) m ON m.cita_id = c.id
+  CROSS JOIN LATERAL (SELECT count(*) AS actas, coalesce(bool_or(entregada IS NOT NULL), false) AS acta_entregada,
+    coalesce(bool_and(tarde) FILTER (WHERE entregada IS NOT NULL), false) AS acta_tarde FROM sim.actas WHERE cita_id = c.id) a """
 MARGEN_FALLA = dt.timedelta(minutes=15)  # lo máximo que se corre el cierre por fallas del servicio
 AVISO_DATOS = ("La conversación queda guardada: la ven su equipo, el profesor y los monitores. El cliente es un personaje simulado con un servicio "
                "externo de inteligencia artificial; no escriban datos personales reales.")
 ROTULOS = {"semanas": "Semanas del proyecto", "semanas_contexto": "Semanas de contexto", "citas_por_semana": "Citas por equipo a la semana",
-           "horas_cancelar": "Horas mínimas para cancelar", "preguntas_minimas": "Preguntas preparadas", "dias_agenda": "Días de anticipación"}
+           "horas_cancelar": "Horas mínimas para cancelar", "preguntas_minimas": "Preguntas preparadas", "dias_agenda": "Días de anticipación",
+           "horas_acta": "Horas para entregar el acta"}
 NIVELES = {None: ("neu", "no preguntado"), "mencionado": ("warn", "mencionado sin aclarar"), "obtenido": ("ok", "obtenido")}
 
 
@@ -45,9 +50,46 @@ def _chip(c: dict) -> str:
     return f'<span class="chip {clase}">{texto}</span>' + (' <span class="chip neu">devuelta</span>' if c["devuelta"] else "")
 
 
+def chip_acta(c: dict, regla: dict) -> str:
+    """Cómo va el acta de una cita. Vacío si la entrevista no se hizo."""
+    if en.estado(c) != "realizada":
+        return ""
+    vence = co.limite(c, regla)
+    clase, texto = (("warn", "entregada tarde") if c["acta_tarde"] else ("ok", "entregada")) if c["acta_entregada"] else \
+        ("bad", "vencida") if c["ahora"] > vence else ("warn", f"{'borrador' if c['actas'] else 'pendiente'} · vence {vence:%d/%m %H:%M}")
+    return f'<span class="chip {clase}">{texto}</span>'
+
+
 def _nombre_modulo(caso: dict | None, sistema: str, modulo: str) -> str:
     s = next((x for x in (caso or {}).get("sistemas", []) if x["id"] == sistema), {"modulos": []})
     return next((m["nombre"] for m in s["modulos"] if m["id"] == modulo), modulo or "Contexto general")
+
+
+def chip_nivel(nivel: str | None) -> str:
+    return f'<span class="chip {co.NIVELES[nivel][0]}">{co.NIVELES[nivel][1]}</span>' if nivel else "—"
+
+
+def lista_hechos(hechos: list[dict]) -> str:
+    """Sugerencias para los campos de `formulario_hechos`. Va una vez por página."""
+    return '<datalist id="hechos">' + "".join(f'<option value="{E(h["id"])}">{E(h["referencia"][:120])}</option>' for h in hechos) + "</datalist>"
+
+
+def formulario_hechos(accion: str, actuales: list[dict], extra: str = "") -> str:
+    """Corrección del profesor: hasta tres hechos con su nivel."""
+    filas = ""
+    for n in range(co.MAX_HECHOS):
+        h = actuales[n] if n < len(actuales) else {"id": "", "nivel": "completo"}
+        opciones = "".join(f'<option value="{k}"{" selected" if k == h["nivel"] else ""}>{t}</option>' for k, (_, t) in co.NIVELES.items())
+        filas += (f'<div style="display:flex;gap:6px;margin-bottom:6px"><input type="text" name="hecho" list="hechos" aria-label="Hecho {n + 1}" placeholder="Hecho" value="{E(h["id"])}">'
+                  f'<select name="nivel" aria-label="Cómo quedó el hecho {n + 1}">{opciones}</select></div>')
+    return f'<details><summary>Corregir</summary><form method="post" action="{accion}" class="f" style="min-width:300px">{p.campo_csrf()}<div>{filas}</div>{extra}<div><button class="btn peq">Guardar</button></div></form></details>'
+
+
+def leer_hechos(validos: set) -> tuple[list[dict], str]:
+    """Lo que envió `formulario_hechos` y el primer error."""
+    pares = [(i.strip(), n) for i, n in zip(request.form.getlist("hecho"), request.form.getlist("nivel")) if i.strip()]
+    mal = next((i for i, n in pares if i not in validos or n not in co.NIVELES), None)
+    return [{"id": i, "nivel": n} for i, n in dict(pares[:co.MAX_HECHOS]).items()], f"El hecho «{mal}» no existe en este sistema." if mal else ""
 
 
 def _nombre_cliente(caso: dict | None, cid: str) -> str:
@@ -100,13 +142,14 @@ def registrar(app, cfg, cfg_vista) -> None:
         n = en.semana(regla, hoy)
         esta = sum(en.cuenta_en_tope(x) and en.lunes(x["inicio"].date()) == en.lunes(hoy) for x in lista)
         filas = [[_fecha(x["inicio"]), E(_nombre_cliente(caso, x["cliente"])), E(_nombre_modulo(caso, x["sistema"], x["modulo"])), E(x["objetivo"]), _chip(x),
+                  f'<a href="{r}entrevistas/{x["id"]}/acta">{chip_acta(x, regla)}</a>' if chip_acta(x, regla) else "—",
                   f'<a href="{r}entrevistas/{x["id"]}">{"Entrar" if en.estado(x) == "en_curso" else "Abrir"}</a>'] for x in reversed(lista)]
         personas = "".join(f'<div class="card"><h3>{E(x["nombre"])}</h3><p class="mut">{E(x["cargo"])}</p><a class="btn peq" href="{r}entrevistas/reservar/{E(x["id"])}">Ver horas y reservar</a></div>'
                            for x in caso["clientes"])
         momento = f"Semana {n} de {regla['semanas']} · {en.etapa(regla, n)}" if n and 1 <= n <= regla["semanas"] else "Clientes simulados"
         cuerpo = (_hero(E(momento), "Entrevistas", f"Citas de esta semana: {esta} de {regla['citas_por_semana']}. Ustedes deciden a quién entrevistan, cuándo y sobre qué módulo.")
                   + f"<h2>Con quién pueden hablar</h2><div class=grid>{personas}</div><h2>Sus citas</h2>"
-                  + (_tabla(["Cuándo", "Cliente", "Tema", "Objetivo", "Estado", ""], filas) if filas else '<p class="mut">Todavía no han reservado ninguna.</p>')
+                  + (_tabla(["Cuándo", "Cliente", "Tema", "Objetivo", "Estado", "Acta", ""], filas) if filas else '<p class="mut">Todavía no han reservado ninguna.</p>')
                   + f'<p class="mut" style="margin-top:14px">{E(AVISO_DATOS)}</p>')
         return p.responder("Entrevistas", cuerpo, "entrevistas")
 
@@ -238,6 +281,12 @@ def registrar(app, cfg, cfg_vista) -> None:
         else:
             if est == "programada":
                 partes.append(f'<div class="aviso" style="margin-bottom:14px">La sala abre el {_fecha(c["inicio"])}. Vuelva a cargar esta página a esa hora.</div>')
+            regla = en.reglas(cfg())
+            if est == "realizada":
+                destino = f"{base}/acta" if soy else f'{r}simulador/citas/{c["id"]}/acta'
+                partes.append(f'<div class="card" style="margin-bottom:14px"><h3>Acta {chip_acta(c, regla)}</h3><p>'
+                              + (f"Escriban lo que entendieron. Plazo: {_fecha(co.limite(c, regla))}." if soy else "La escribe el equipo; aquí se compara con el caso.")
+                              + f'</p><a class="btn peq" href="{destino}">{"Abrir el acta" if c["actas"] or not soy else "Escribir el acta"}</a></div>')
             partes.append(f'<div class="card">{preparacion}</div>')
             if c["abierta"]:
                 asist = p.q("SELECT coalesce(u.nombre, a.login) AS n FROM sim.asistencias a LEFT JOIN portal.usuarios u USING (login) WHERE a.cita_id = %s ORDER BY a.hora", c["id"])
@@ -361,6 +410,13 @@ body{{background:var(--card);padding:12px}}.m{{padding:10px 12px;border-radius:1
         return p.q("""SELECT h.hecho, h.nivel, h.cita_id, c.cliente FROM sim.hechos_obtenidos h JOIN sim.citas c ON c.id = h.cita_id
                       WHERE c.equipo_id = %s ORDER BY h.mensaje_id""", equipo)
 
+    def cotejos(equipo: int) -> list[dict]:
+        """Los requisitos comparados de las actas vigentes de un equipo."""
+        return [x for a in co.actas_vigentes(p._con(), equipo) for x in a["cotejo"] or []]
+
+    def historias(equipo: int) -> list[dict]:
+        return p.q("SELECT * FROM sim.historias WHERE equipo_id = %s ORDER BY numero DESC", equipo)
+
     @app.get("/simulador")
     def simulador():
         c, r = cfg_vista(), p.raiz()
@@ -372,13 +428,14 @@ body{{background:var(--card);padding:12px}}.m{{padding:10px 12px;border-radius:1
         for e in equipos:
             suyas = [x for x in todas if x["equipo_id"] == e["id"]]
             hechos = [h for h in hechos_de(caso, e["sistema"]) if h["importancia"] == "esencial"] if caso else []
-            niveles = niveles_de(obtenido(e["id"]))
+            niveles, acta, historia = niveles_de(obtenido(e["id"])), co.mejor(cotejos(e["id"])), co.mejor(historias(e["id"]))
             ok, medio = (sum(niveles.get(h["id"]) == n for h in hechos) for n in ("obtenido", "mencionado"))
             est = [en.estado(x) for x in suyas]
             hablaron = {x["cliente"] for x in suyas if en.estado(x) in ("realizada", "en_curso") and x["respondidas"]}
             filas.append([f'<a href="{r}simulador/{e["id"]}"><b>{E(e["clase"])} · {E(e["codigo"])}</b></a>', E(nombre_sistema(caso, e["sistema"]) or "sin asignar"),
                           str(est.count("realizada")), str(est.count("no_asistio")), f'{len(hablaron)} de {len(caso["clientes"]) if caso else 0}',
-                          f"{ok} de {len(hechos)}", str(medio)])
+                          f"{ok} de {len(hechos)}", str(medio), f'{sum(x["acta_entregada"] for x in suyas)} de {est.count("realizada")}',
+                          str(sum(acta.get(h["id"]) == "completo" for h in hechos)), str(sum(historia.get(h["id"]) == "completo" for h in hechos))])
             por_semana = {}
             for x in suyas:
                 n = en.semana(regla, x["inicio"].date())
@@ -401,7 +458,7 @@ body{{background:var(--card);padding:12px}}.m{{padding:10px 12px;border-radius:1
 <div><button class="btn">Guardar reglas</button> <span class="mut" style="font-size:13px">Las citas ya reservadas no cambian.</span></div></form></div>""" if p.es_admin() and not g.get("periodo_visto") else ""
         cuerpo = (_hero(f"Período {E(periodo)}", "Entrevistas", "Qué ha preguntado cada equipo y qué obtuvo de los clientes simulados.")
                   + "".join(f'<div class="aviso" style="margin-bottom:10px">{E(x)}</div>' for x in avisos) + "<h2>Equipos</h2>"
-                  + _tabla(["Equipo", "Sistema", "Realizadas", "Sin asistir", "Clientes consultados", "Esenciales obtenidos", "Mencionados sin aclarar"], filas, {2, 3, 4, 5, 6})
+                  + _tabla(["Equipo", "Sistema", "Realizadas", "Sin asistir", "Clientes consultados", "Esenciales obtenidos", "Mencionados sin aclarar", "Actas", "Esenciales en actas", "En historias"], filas, {2, 3, 4, 5, 6, 7, 8, 9})
                   + (f'<h2>Entrevistas por semana</h2>' + _tabla(["Equipo"] + [str(n) for n in range(1, regla["semanas"] + 1)], semanas, set(range(1, regla["semanas"] + 1)))
                      + f'<p class="mut">Semanas 1 a {regla["semanas_contexto"]}: contexto. Desde la {regla["semanas_contexto"] + 1}: requerimientos por módulo.</p>' if regla["inicio"] and equipos else "")
                   + "<h2>En curso y próximas</h2>" + (_tabla(["Cuándo", "Equipo", "Cliente", "Tema", "Estado", ""], ahora) if ahora else '<p class="mut">No hay citas pendientes.</p>') + formulario)
@@ -426,6 +483,9 @@ body{{background:var(--card);padding:12px}}.m{{padding:10px 12px;border-radius:1
         e, r = (p.q("SELECT * FROM sim.equipos WHERE id = %s", eid) or abort(404))[0], p.raiz()
         caso, sistema = contexto(e)
         suyas, logros = citas("WHERE c.equipo_id = %s", eid), obtenido(eid)
+        actas, hus = co.actas_vigentes(p._con(), eid), historias(eid)
+        escritos = [(a, n, a["contenido"]["requisitos"][n], x) for a in actas for n, x in enumerate(a["cotejo"] or [])]
+        en_acta, en_hu = co.mejor([x for *_, x in escritos]), co.mejor(hus)
         niveles = niveles_de(logros)
         hechos = hechos_de(caso, e["sistema"]) if caso else []
         esenciales = [h for h in hechos if h["importancia"] == "esencial"]
@@ -437,13 +497,25 @@ body{{background:var(--card);padding:12px}}.m{{padding:10px 12px;border-radius:1
             filas = []
             for h in grupo:
                 clase, texto = NIVELES[niveles.get(h["id"])]
+                quien = dict.fromkeys(f'<a href="{r}simulador/citas/{a["cita_id"]}/acta#q{n + 1}">acta {a["inicio"]:%d/%m}</a>' for a, n, _, x in escritos if any(y["id"] == h["id"] for y in x["hechos"]))
+                cuales = [f'<a href="https://github.com/{E(e["repo"])}/issues/{x["numero"]}">#{x["numero"]}</a>' for x in hus if any(y["id"] == h["id"] for y in x["hechos"])]
+                raro = '<br><span class="chip warn">sin obtenerlo en entrevista</span>' if h["id"] in en_acta and niveles.get(h["id"]) != "obtenido" else ""
                 origen = dict.fromkeys((x["cita_id"], x["cliente"]) for x in logros if x["hecho"] == h["id"])
                 filas.append([f'{E(h["id"])}{" <b>*</b>" if h["importancia"] == "esencial" else ""}', E(TIPOS[h["tipo"]]) + (f'<br><span class="mut">{E(CALIDADES[h["calidad"]])}</span>' if h["calidad"] else ""),
                               E(h["referencia"]), E(", ".join(_nombre_cliente(caso, x) for x in h["clientes"])), f'<span class="chip {clase}">{texto}</span>',
-                              "<br>".join(f'<a href="{r}entrevistas/{a}">{E(_nombre_cliente(caso, b))}</a>' for a, b in origen) or "—"])
-            n = sum(niveles.get(h["id"]) == "obtenido" for h in grupo)
-            bloques.append(f'<details{" open" if m["tipo"] == "fijo" else ""} style="margin:10px 0"><summary>{E(m["id"])} {E(m["nombre"])} · {n} de {len(grupo)} obtenidos</summary>'
-                           + _tabla(["Hecho", "Tipo", "Requisito de referencia", "Quién lo sabe", "Estado", "Lo contó"], filas) + "</details>")
+                              "<br>".join(f'<a href="{r}entrevistas/{a}">{E(_nombre_cliente(caso, b))}</a>' for a, b in origen) or "—",
+                              f'{chip_nivel(en_acta.get(h["id"]))}<br>{" ".join(quien)}{raro}' if h["id"] in en_acta else "—",
+                              f'{chip_nivel(en_hu.get(h["id"]))}<br>{" ".join(cuales)}' if h["id"] in en_hu else "—"])
+            n, na, nh = (sum(d.get(h["id"]) == v for h in grupo) for d, v in ((niveles, "obtenido"), (en_acta, "completo"), (en_hu, "completo")))
+            bloques.append(f'<details{" open" if m["tipo"] == "fijo" else ""} style="margin:10px 0"><summary>{E(m["id"])} {E(m["nombre"])} · {len(grupo)} hechos: {n} obtenidos, {na} en actas, {nh} en historias</summary>'
+                           + _tabla(["Hecho", "Tipo", "Requisito de referencia", "Quién lo sabe", "Entrevista", "Lo contó", "Acta", "Historia"], filas) + "</details>")
+        regla = en.reglas(cfg_vista())
+        inventados = [[f'<a href="{r}simulador/citas/{a["cita_id"]}/acta#q{n + 1}">{a["inicio"]:%d/%m} · {n + 1}</a>', E(q["texto"]), E(x["nota"]) or "—"] for a, n, q, x in escritos if x["respaldo"] is False]
+        suyos_nf = [q for _, _, q, _ in escritos if q["tipo"] == "no_funcional"]
+        filas_hu = [[f'<a href="https://github.com/{E(e["repo"])}/issues/{x["numero"]}">#{x["numero"]}</a>', E(x["titulo"]),
+                     " ".join(f'<span class="chip {co.NIVELES[y["nivel"]][0]}">{E(y["id"])} · {co.NIVELES[y["nivel"]][1]}</span>' for y in x["hechos"]) or '<span class="chip neu">ningún hecho del caso</span>',
+                     E(x["nota"]) or "—", formulario_hechos(f'{r}simulador/{eid}/historias/{x["numero"]}', x["hechos"]) if p.es_admin() else ("profesor" if x["por"] != "ia" else "IA")] for x in hus]
+        ultima = max((x["revisada"] for x in hus), default=None)
         contradicciones = [(h, h["contradice"]) for h in hechos if h["contradice"]]
         vistas = sum(niveles.get(h["id"]) == "obtenido" and niveles.get(o) == "obtenido" for h, o in contradicciones)
         nf = [h for h in hechos if h["tipo"] == "no_funcional"]
@@ -456,14 +528,47 @@ body{{background:var(--card);padding:12px}}.m{{padding:10px 12px;border-radius:1
                           GROUP BY 1 ORDER BY 1""", eid, eid, eid)
         cuerpo = (_hero(f'<a href="{r}simulador">Entrevistas</a> · período {E(e["periodo"])}', f'{E(e["clase"])} · {E(e["codigo"])}', E(nombre_sistema(caso, e["sistema"]) or "Sin sistema asignado"))
                   + _kpis([(f'{sum(niveles.get(h["id"]) == "obtenido" for h in esenciales)} / {len(esenciales)}', "Esenciales obtenidos"), (str(sum(v == "mencionado" for v in niveles.values())), "Mencionados sin aclarar"),
+                           (str(sum(en_acta.get(h["id"]) == "completo" for h in esenciales)), "Esenciales bien registrados en actas"), (str(sum(en_hu.get(h["id"]) == "completo" for h in esenciales)), "Esenciales en historias"),
                            (f'{sum(niveles.get(h["id"]) == "obtenido" for h in nf)} / {len(nf)}', "No funcionales obtenidos"), (f"{vistas} / {len(contradicciones)}", "Contradicciones: oyeron las dos partes")])
-                  + "<h2>Citas</h2>" + _tabla(["Cuándo", "Cliente", "Tema", "Objetivo", "Preguntas", "Estado", ""], [[_fecha(x["inicio"]), E(_nombre_cliente(caso, x["cliente"])), E(_nombre_modulo(caso, x["sistema"], x["modulo"])),
-                                               E(x["objetivo"]), str(x["respondidas"]), _chip(x), f'<a href="{r}entrevistas/{x["id"]}">Abrir</a>'] for x in reversed(suyas)], {4})
+                  + "<h2>Citas</h2>" + _tabla(["Cuándo", "Cliente", "Tema", "Objetivo", "Preguntas", "Estado", "Acta", ""], [[_fecha(x["inicio"]), E(_nombre_cliente(caso, x["cliente"])), E(_nombre_modulo(caso, x["sistema"], x["modulo"])),
+                                               E(x["objetivo"]), str(x["respondidas"]), _chip(x),
+                                               f'<a href="{r}simulador/citas/{x["id"]}/acta">{chip_acta(x, regla)}</a>' if chip_acta(x, regla) else "—", f'<a href="{r}entrevistas/{x["id"]}">Abrir</a>'] for x in reversed(suyas)], {4})
                   + "<h2>Participación</h2>" + _tabla(["Estudiante", "Citas en que preguntó", "Preguntas", "Abiertas", "De seguimiento", "Con las que obtuvo algo"],
                                                       [[E(x["nombre"]), str(x["citas"]), str(x["n"] if x["citas"] else 0), str(x["abiertas"]), str(x["seguimiento"]), str(x["utiles"])] for x in personas], {1, 2, 3, 4, 5})
+                  + ('<h2>Escrito sin respaldo</h2><p class="mut">Requisitos del acta para los que no se encontró nada en la entrevista.</p>' + _tabla(["Acta", "Requisito", "Nota"], inventados) if inventados else "")
+                  + (f'<p class="mut">Requisitos no funcionales escritos: {len(suyos_nf)}; con una medida: {sum(bool(co.medible(q)) for q in suyos_nf)}.</p>' if escritos else "")
+                  + '<h2 id="historias">Historias de usuario</h2>' + (f'<form method="post" action="{r}simulador/{eid}/historias" style="margin-bottom:10px">{p.campo_csrf()}<button class="btn peq">Actualizar desde GitHub</button> '
+                     f'<span class="mut">Lee las historias del repo y compara las nuevas o cambiadas. Puede tardar un minuto.{f" Última comparación: {ultima:%d/%m %H:%M}." if ultima else ""}</span></form>' if p.es_admin() else "")
+                  + lista_hechos(hechos) + (_tabla(["Historia", "Título", "Recoge", "Nota", "Corregir"], filas_hu) if hus else '<p class="mut">Todavía no se han comparado.</p>')
                   + '<h2>Qué han descubierto</h2><p class="mut">El asterisco marca los hechos esenciales. «Mencionado sin aclarar»: recibieron la respuesta vaga y no repreguntaron.</p>'
                   + ("".join(bloques) or '<p class="mut">El equipo no tiene un sistema del caso publicado.</p>'))
         return p.responder(f'Entrevistas {e["codigo"]}', cuerpo, "simulador")
+
+    @app.post("/simulador/<int:eid>/historias")
+    def historias_actualizar(eid):
+        p.solo_admin()
+        e = (p.q("SELECT * FROM sim.equipos WHERE id = %s", eid) or abort(404))[0]
+        try:
+            n = co.actualizar_historias(p._con(), e, cfg())
+            p.auditar("historias_comparadas", f"{e['clase']} {e['codigo']}: {n['total']}")
+            p.avisar(f"Historias en GitHub: {n['total']}. Se compararon {n['comparadas']}.")
+        except (co.Fallo, GitHubError) as ex:
+            p._con().rollback()
+            p.avisar(f"No se pudo comparar: {E(str(ex))}", "bad")
+        return redirect(f"../{eid}#historias")
+
+    @app.post("/simulador/<int:eid>/historias/<int:numero>")
+    def historia_corregir(eid, numero):
+        p.solo_admin()
+        e = (p.q("SELECT * FROM sim.equipos WHERE id = %s", eid) or abort(404))[0]
+        hechos, error = leer_hechos({h["id"] for h in hechos_de(contexto(e)[0] or {"hechos": []}, e["sistema"])})
+        if error:
+            p.avisar(E(error), "bad")
+        elif p.ejecutar("UPDATE sim.historias SET hechos = %s::jsonb, por = %s, revisada = now() WHERE equipo_id = %s AND numero = %s RETURNING numero",
+                        json.dumps(hechos), g.usuario["login"], eid, numero):
+            p.auditar("historia_corregida", f"{e['clase']} {e['codigo']} #{numero}")
+            p.avisar("Corrección guardada.")
+        return redirect(f"../../{eid}#historias")
 
     @app.post("/simulador/citas/<int:cid>/devolver")
     def simulador_devolver(cid):

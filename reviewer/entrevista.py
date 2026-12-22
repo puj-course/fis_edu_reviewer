@@ -15,9 +15,10 @@ from .caso import DIAS, _minutos
 from .llm import Anonimizador, DeepSeek
 
 # El proyecto dura todo el semestre: el tope es por semana, para que entrevisten sprint a sprint y no solo al comienzo.
-REGLAS = {"inicio": "", "semanas": 16, "semanas_contexto": 3, "citas_por_semana": 3, "horas_cancelar": 12, "preguntas_minimas": 5, "dias_agenda": 14}
+REGLAS = {"inicio": "", "semanas": 16, "semanas_contexto": 3, "citas_por_semana": 3, "horas_cancelar": 12, "preguntas_minimas": 5, "dias_agenda": 14,
+          "horas_acta": 48}
 LIMITES = {"semanas": (1, 30), "semanas_contexto": (0, 10), "citas_por_semana": (1, 20), "horas_cancelar": (0, 168),
-           "preguntas_minimas": (1, 20), "dias_agenda": (1, 60)}
+           "preguntas_minimas": (1, 20), "dias_agenda": (1, 60), "horas_acta": (1, 336)}
 MAX_PREGUNTA = 1000
 MAX_TEMAS = 2  # por turno: a varias preguntas juntas el cliente contesta una o dos
 MEMORIA = 40   # mensajes de la conversación que recibe el cliente

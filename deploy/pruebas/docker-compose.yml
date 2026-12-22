@@ -1,0 +1,42 @@
+# Copia de pruebas del portal, separada de la instalación real y con datos inventados.
+#
+#   docker compose -f deploy/pruebas/docker-compose.yml up
+#
+# Queda en http://127.0.0.1:8791 (solo en este equipo). Las cuentas se escriben en salida/cuentas_prueba.txt.
+# Para hablar con el agente real, cree deploy/pruebas/.env con DEEPSEEK_API_KEY=...; sin clave responde un doble.
+# Para empezar de cero: docker compose -f deploy/pruebas/docker-compose.yml down -v
+name: fis-pruebas
+
+services:
+  base:
+    image: postgres:16-alpine
+    environment: {POSTGRES_USER: fis, POSTGRES_PASSWORD: prueba, POSTGRES_DB: fis}
+    volumes: [datos:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U fis -d fis"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  portal:
+    image: python:3.12-slim
+    working_dir: /app
+    command: ["sh", "-c", "pip install -q --root-user-action=ignore --disable-pip-version-check -r requirements.txt && exec python deploy/pruebas/iniciar.py"]
+    environment:
+      FIS_PG_DSN: postgresql://fis:prueba@base:5432/fis
+      TZ: America/Bogota
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-}
+    volumes:
+      - ../..:/app
+      - pip:/root/.cache/pip
+    ports: ["127.0.0.1:${PUERTO_PRUEBAS:-8791}:8791"]
+    depends_on:
+      base: {condition: service_healthy}
+
+volumes:
+  datos:
+  pip:

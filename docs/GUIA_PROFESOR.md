@@ -34,6 +34,8 @@ de la base de datos. En [RECORRIDO.md](RECORRIDO.md) hay una captura de cada pá
 | Abrir un período nuevo o consultar uno anterior | **Grupos** |
 | Cargar, corregir y publicar el caso de los clientes simulados | **Caso** |
 | Seguir las entrevistas de los equipos y cambiar sus reglas | **Entrevistas** |
+| Leer las actas y ver qué entendió cada equipo | **Entrevistas** → el equipo |
+| Conversar con un cliente y ver cómo decide el agente | **Pruebas** |
 | Dar acceso a un colega | **Administración → Nuevo usuario** (la contraseña se muestra una sola vez) |
 | Cambiar su contraseña | Su nombre, arriba a la derecha → **Mi cuenta** |
 
@@ -111,7 +113,7 @@ y pueden preguntar todo lo que alcancen; todo el equipo ve la misma conversació
 
 En la página **Entrevistas** usted puede:
 
-- **Definir las reglas:** primera semana del proyecto, semanas de contexto, citas por semana y antelación.
+- **Definir las reglas:** primera semana del proyecto, semanas de contexto, citas por semana y antelación, y horas para entregar el acta.
 - **Observar** una entrevista en curso sin que el equipo lo note, o leerla después. Junto a cada pregunta aparece qué
   hecho mencionó u obtuvo; los estudiantes no ven esa marca.
 - **Entrar a un equipo** para ver qué ha descubierto de cada módulo y quién ha preguntado.
@@ -121,6 +123,42 @@ En la página **Entrevistas** usted puede:
 pregunta (abierta, de seguimiento…) lo asigna la IA: es una orientación, no una calificación.
 
 La agenda no conoce los festivos. El cliente atiende también esos días, y cada equipo decide si los usa.
+
+## Las actas y la comprensión
+
+Al terminar la entrevista, el equipo escribe el acta: qué entendió, los requisitos con lo que dijo el cliente, las
+contradicciones y lo que falta. El sistema no la redacta ni la sugiere. Una IA la compara con el caso; ese resultado
+solo lo ve usted.
+
+En **Entrevistas → el equipo** cada hecho tiene tres columnas: si lo obtuvieron en la entrevista, si lo escribieron en
+el acta y si llegó a una historia de GitHub. También aparecen:
+
+- **Escrito sin respaldo**: requisitos que ningún cliente dijo.
+- **Sin obtenerlo en entrevista**: hechos correctos que el equipo escribió sin haberlos preguntado. Vale la pena
+  preguntarles de dónde salieron.
+- **Actualizar desde GitHub**: lee las historias del repo y compara las nuevas o cambiadas.
+
+Al abrir un acta usted puede volver a compararla, **corregir** cualquier resultado o **permitir que la corrijan**
+después del plazo. Sus correcciones se conservan. La comparación es una propuesta: revísela antes de calificar.
+
+## Probar el agente
+
+En **Pruebas** usted conversa con cualquier cliente, sin citas ni horarios y sin afectar a ningún equipo. Sirve también
+con un caso en borrador. Cada respuesta muestra el tipo de pregunta, qué hechos soltó y por qué; «Ver por dentro»
+muestra lo que se envió a la IA y lo que respondió. Los botones prueban situaciones típicas: pedir todos los
+requerimientos, preguntar algo vago, hacer trampa.
+
+Para ensayar en su computador, también como estudiante y sin tocar la instalación real, levante la copia de pruebas
+desde la raíz del repo:
+
+```bash
+docker compose -f deploy/pruebas/docker-compose.yml up
+```
+
+Queda en <http://127.0.0.1:8791> y escribe las cuentas en `salida/cuentas_prueba.txt`. Trae cuatro grupos inventados; el
+G1 tiene una entrevista abierta y otra lista para escribir el acta. Para hablar con la IA real, cree
+`deploy/pruebas/.env` con `DEEPSEEK_API_KEY=...` antes de levantarla. Sin clave responde un doble que solo empareja
+palabras: permite recorrer las páginas, no juzgar al agente. Para empezar de cero, agregue `down -v` en lugar de `up`.
 
 ## Cada período
 
