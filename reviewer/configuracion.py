@@ -56,6 +56,39 @@ CREATE TABLE IF NOT EXISTS sim.integrantes (
     FOREIGN KEY (equipo_id, periodo) REFERENCES sim.equipos (id, periodo)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS integrantes_github ON sim.integrantes (periodo, lower(github));
+
+-- Caso del simulador. Solo se edita en borrador; en cada período hay a lo sumo uno publicado.
+CREATE TABLE IF NOT EXISTS sim.casos (
+    id serial PRIMARY KEY, periodo text NOT NULL, version int NOT NULL,
+    estado text NOT NULL DEFAULT 'borrador' CHECK (estado IN ('borrador', 'publicado', 'archivado')),
+    contenido jsonb NOT NULL, nota text NOT NULL DEFAULT '', creado timestamptz NOT NULL DEFAULT now(), creado_por text NOT NULL,
+    editado timestamptz NOT NULL DEFAULT now(), publicado timestamptz, UNIQUE (periodo, version)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS casos_publicado ON sim.casos (periodo) WHERE estado = 'publicado';
+
+-- Entrevistas con los clientes simulados. `cierre` es el fin real: se corre si falla el proveedor de IA.
+CREATE TABLE IF NOT EXISTS sim.citas (
+    id serial PRIMARY KEY, equipo_id int NOT NULL REFERENCES sim.equipos (id), periodo text NOT NULL, sistema text NOT NULL,
+    cliente text NOT NULL, modulo text NOT NULL DEFAULT '', inicio timestamptz NOT NULL, fin timestamptz NOT NULL, cierre timestamptz NOT NULL,
+    objetivo text NOT NULL, preguntas jsonb NOT NULL, creada timestamptz NOT NULL DEFAULT now(), creada_por text NOT NULL,
+    cancelada timestamptz, abierta timestamptz, cerrada timestamptz, ocupada timestamptz, devuelta boolean NOT NULL DEFAULT false,
+    CHECK (inicio < fin AND fin <= cierre)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS citas_franja ON sim.citas (periodo, cliente, inicio) WHERE cancelada IS NULL;
+CREATE INDEX IF NOT EXISTS citas_equipo ON sim.citas (equipo_id);
+CREATE TABLE IF NOT EXISTS sim.asistencias (
+    cita_id int NOT NULL REFERENCES sim.citas (id), login text NOT NULL, hora timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (cita_id, login)
+);
+CREATE TABLE IF NOT EXISTS sim.mensajes (
+    id bigserial PRIMARY KEY, cita_id int NOT NULL REFERENCES sim.citas (id), de text NOT NULL CHECK (de IN ('equipo', 'cliente')),
+    login text, texto text NOT NULL, hora timestamptz NOT NULL DEFAULT now(), clase text NOT NULL DEFAULT '',
+    estado text NOT NULL DEFAULT 'listo' CHECK (estado IN ('pendiente', 'listo', 'fallido'))
+);
+CREATE INDEX IF NOT EXISTS mensajes_cita ON sim.mensajes (cita_id, id);
+CREATE TABLE IF NOT EXISTS sim.hechos_obtenidos (
+    cita_id int NOT NULL REFERENCES sim.citas (id), hecho text NOT NULL, nivel text NOT NULL CHECK (nivel IN ('mencionado', 'obtenido')),
+    mensaje_id bigint NOT NULL REFERENCES sim.mensajes (id), PRIMARY KEY (cita_id, hecho, nivel)
+);
 """
 
 
@@ -214,7 +247,9 @@ def validar_curso(cfg: dict) -> list[str]:
             dt.date.fromisoformat(str(v.get("fecha")))
         except (ValueError, AttributeError):
             errores.append(f"Entrega {k}: `fecha` debe ser AAAA-MM-DD.")
-    return errores
+    from .entrevista import validar_reglas
+
+    return errores + validar_reglas(cfg.get("simulador"))
 
 
 def sin_rubricas(cfg: dict) -> dict:

@@ -43,36 +43,46 @@ class DeepSeek:
     def disponible(self) -> bool:
         return bool(self.clave)
 
-    def json(self, usuario: str, max_tokens: int = 1800) -> dict | None:
-        """Una llamada que devuelve JSON. None si falla (la revisión sigue sin IA)."""
-        cuerpo = {
-            "model": self.modelo,
-            "messages": [{"role": "system", "content": SISTEMA}, {"role": "user", "content": usuario}],
-            "response_format": {"type": "json_object"},
-            "temperature": 0.2,
-            "max_tokens": max_tokens,
-        }
-        for intento in range(3):
+    def _pedir(self, mensajes: list[dict], max_tokens: int, temperatura: float, formato: str, espera: int, intentos: int) -> str | None:
+        cuerpo = {"model": self.modelo, "messages": mensajes, "temperature": temperatura, "max_tokens": max_tokens,
+                  "response_format": {"type": formato}}
+        for intento in range(intentos):
+            ultimo = intento == intentos - 1
             try:
                 r = requests.post(
                     f"{self.base}/chat/completions",
                     headers={"Authorization": f"Bearer {self.clave}"},
                     json=cuerpo,
-                    timeout=120,
+                    timeout=espera,
                 )
             except requests.RequestException:
-                time.sleep(3 * (intento + 1))
+                if not ultimo:
+                    time.sleep(3 * (intento + 1))
                 continue
             if r.status_code in (429, 500, 502, 503):
-                time.sleep(5 * (intento + 1))
+                if not ultimo:
+                    time.sleep(5 * (intento + 1))
                 continue
             if r.status_code != 200:
                 raise RuntimeError(f"DeepSeek respondió {r.status_code}: {r.text[:200]}")
             try:
-                return json.loads(r.json()["choices"][0]["message"]["content"])
-            except (KeyError, IndexError, ValueError):
+                texto = r.json()["choices"][0]["message"]["content"]
+                if formato == "json_object":
+                    json.loads(texto)
+                return texto
+            except (KeyError, IndexError, TypeError, ValueError):
                 continue
         return None
+
+    def json(self, usuario: str, max_tokens: int = 1800, sistema: str = SISTEMA, espera: int = 120, intentos: int = 3) -> dict | None:
+        """Una llamada que devuelve JSON. None si falla (la revisión sigue sin IA)."""
+        texto = self._pedir([{"role": "system", "content": sistema}, {"role": "user", "content": usuario}],
+                            max_tokens, 0.2, "json_object", espera, intentos)
+        return json.loads(texto) if texto else None
+
+    def conversar(self, mensajes: list[dict], max_tokens: int = 1200, espera: int = 25, intentos: int = 2) -> str:
+        """Siguiente turno de una conversación, como texto. Vacío si falla."""
+        return (self._pedir(mensajes, max_tokens, 0.7, "text", espera, intentos) or "").strip()
 
 
 class Anonimizador:

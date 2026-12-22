@@ -32,6 +32,8 @@ de la base de datos. En [RECORRIDO.md](RECORRIDO.md) hay una captura de cada pá
 | Cambiar fechas de corte, equipos o la revisión programada | **Administración** |
 | Crear los grupos, sus integrantes y las cuentas de los estudiantes | **Grupos** |
 | Abrir un período nuevo o consultar uno anterior | **Grupos** |
+| Cargar, corregir y publicar el caso de los clientes simulados | **Caso** |
+| Seguir las entrevistas de los equipos y cambiar sus reglas | **Entrevistas** |
 | Dar acceso a un colega | **Administración → Nuevo usuario** (la contraseña se muestra una sola vez) |
 | Cambiar su contraseña | Su nombre, arriba a la derecha → **Mi cuenta** |
 
@@ -87,6 +89,39 @@ Para análisis propios (filtros, nuevas preguntas, exportar a Excel). Dos tabler
 **FIS · Resumen del curso** y **FIS · Detalle por proyecto**. Metabase lee con un usuario de solo
 lectura, así que no se pueden dañar los datos desde ahí.
 
+## El caso de los clientes simulados
+
+La página **Caso** contiene las soluciones: la ven profesores y monitores, nunca los estudiantes.
+
+- **Cargar:** un archivo YAML entra como borrador. «Descargar un ejemplo» muestra el formato comentado.
+- **Corregir:** los hechos, los clientes y los datos de cada sistema se editan en el portal. Para agregar
+  módulos, sistemas o clientes, descargue el YAML, edítelo y cárguelo como versión nueva.
+- **Ambigüedad:** cada hecho esencial lleva dos respuestas. La primera es vaga y sale ante una pregunta general;
+  la segunda es concreta y sale cuando el equipo precisa o repregunta. La vaga puede ser incompleta, pero no falsa.
+- **Publicar:** «Falta para publicar» enumera lo que está incompleto. El botón aparece cuando no queda nada.
+- **Cambiar un caso publicado:** no se edita; use «Nueva versión» y publíquela. La anterior queda archivada.
+
+Los estudiantes solo leen la «Presentación» y la descripción de su sistema: no escriba ahí ninguna regla. Al
+reservar una cita también ven los nombres de los módulos.
+
+## Las entrevistas
+
+Cada equipo reserva una hora con un cliente, escribe su objetivo y prepara cinco preguntas. A la hora, la sala se abre
+y pueden preguntar todo lo que alcancen; todo el equipo ve la misma conversación.
+
+En la página **Entrevistas** usted puede:
+
+- **Definir las reglas:** primera semana del proyecto, semanas de contexto, citas por semana y antelación.
+- **Observar** una entrevista en curso sin que el equipo lo note, o leerla después. Junto a cada pregunta aparece qué
+  hecho mencionó u obtuvo; los estudiantes no ven esa marca.
+- **Entrar a un equipo** para ver qué ha descubierto de cada módulo y quién ha preguntado.
+- **Devolver un cupo**, si una cita se perdió por una causa justificada.
+
+«Mencionado sin aclarar» quiere decir que el cliente respondió algo vago y el equipo no repreguntó. El tipo de
+pregunta (abierta, de seguimiento…) lo asigna la IA: es una orientación, no una calificación.
+
+La agenda no conoce los festivos. El cliente atiende también esos días, y cada equipo decide si los usa.
+
 ## Cada período
 
 1. Regenerar el token de GitHub si está por vencer.
@@ -96,8 +131,12 @@ lectura, así que no se pueden dañar los datos desde ahí.
    repos en GitHub; la columna «GitHub» indica cuáles ya existen.
 4. Entrar a cada grupo y pegar sus integrantes, uno por línea: `usuario; nombre; usuario de GitHub; rol`.
    Las contraseñas se muestran una sola vez. Cada estudiante ve únicamente **Mi equipo**.
-5. En **Administración**, agregar las cuentas nuevas que no son de estudiantes (monitores).
-6. Para la nueva cohorte, decidir si se activan la retroalimentación semanal a los equipos
+5. **Caso → Usar en el período** para reutilizar uno anterior, o cargar un archivo nuevo. Al publicarlo, asignar
+   un sistema a cada equipo en **Grupos**.
+6. En **Entrevistas → Reglas**, escribir la primera semana del proyecto y revisar los topes. La Entrega 3 va en
+   la semana 15: la evaluación termina ahí y la 16 queda para el cierre, sin nota.
+7. En **Administración**, agregar las cuentas nuevas que no son de estudiantes (monitores).
+8. Para la nueva cohorte, decidir si se activan la retroalimentación semanal a los equipos
    (`--publicar`) y las plantillas de `plantilla-equipo/` en `Repository_Template_FIS`.
 
 ## Cómo leer la pestaña Ágil

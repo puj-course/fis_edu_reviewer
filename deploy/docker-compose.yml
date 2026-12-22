@@ -128,11 +128,16 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
     restart: unless-stopped
-    command: ["gunicorn", "-w", "3", "-b", "0.0.0.0:8000", "--timeout", "60", "--access-logfile", "-", "reviewer.portal:crear_app()"]
+    # Con hilos: cada respuesta de una entrevista espera varios segundos al proveedor de IA.
+    command: ["gunicorn", "-w", "3", "--threads", "12", "-b", "0.0.0.0:8000", "--timeout", "60", "--access-logfile", "-", "reviewer.portal:crear_app()"]
     environment:
       FIS_PG_DSN: postgresql://fis:${PG_PASSWORD}@postgres:5432/fis
       FIS_GH_TOKEN: ${FIS_GH_TOKEN:-}
       FIS_IA_DISPONIBLE: ${DEEPSEEK_API_KEY:+1}
+      # Para los clientes simulados de las entrevistas.
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-}
       SITIO_USUARIO: ${SITIO_USUARIO:-profesor}
       SITIO_PASSWORD: ${SITIO_PASSWORD:?ejecute deploy/instalar.sh}
       SITIO_SECRETO: ${SITIO_SECRETO:?ejecute deploy/instalar.sh}

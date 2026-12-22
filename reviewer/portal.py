@@ -33,7 +33,8 @@ ITERACIONES = 310_000
 MAX_FALLOS, VENTANA_MIN = 5, 5
 PERSONAL = ("admin", "colega")
 # Lo único que puede abrir un estudiante. Toda página nueva queda cerrada para ese rol mientras no se agregue aquí.
-PAGINAS_ESTUDIANTE = {"mi_equipo", "cuenta", "salir"}
+PAGINAS_ESTUDIANTE = {"mi_equipo", "cuenta", "salir", "citas", "cita_reservar", "cita", "cita_conversacion", "cita_preguntar",
+                      "cita_cancelar", "cita_terminar"}
 ESTADOS = {"pendiente": "pendiente", "en_curso": "en curso", "terminada": "terminada", "fallida": "fallida", "cancelada": "cancelada"}
 TITULOS_CHECK = {
     "aporte_historias": "Aporte individual en historias", "ceremonias": "Ceremonias ágiles", "cobertura": "Cobertura de pruebas",
@@ -879,9 +880,11 @@ def crear_app() -> Flask:
         avisar(f"Nueva contraseña para <b>{E(login)}</b>: <code>{E(clave)}</code> — no se volverá a mostrar.")
         return redirect(raiz() + (destino_seguro(request.form.get("volver", "")) or "admin"))
 
-    from . import grupos
+    from . import grupos, paginas_caso, paginas_entrevista
 
     grupos.registrar(app, cfg, cfg_vista)
+    paginas_caso.registrar(app, cfg)
+    paginas_entrevista.registrar(app, cfg, cfg_vista)
 
     return app
 

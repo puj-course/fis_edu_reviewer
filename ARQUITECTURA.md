@@ -201,6 +201,38 @@ de la dirección. `/_sesion`, con la que nginx abre Metabase y SonarQube, respon
 Las páginas del profesor muestran un período a la vez, según el prefijo de los repos. Los anteriores se abren
 desde **Grupos**, solo para consulta. Los tableros de Metabase no filtran por período: se elige el equipo.
 
+### Caso del simulador (`reviewer/caso.py` y `reviewer/paginas_caso.py`)
+
+`sim.casos` guarda cada versión del caso completa, en JSON: clientes, sistemas y hechos. `caso.py` tiene el
+formato y dos revisiones: `leer` rechaza un archivo que no se puede interpretar y `validar` dice qué le falta a
+un borrador para publicarse. Solo se editan borradores, y cada período tiene a lo sumo un caso publicado
+(lo garantiza la base). `sim.equipos.sistema` guarda el identificador del sistema asignado.
+
+El caso contiene las soluciones. A los estudiantes solo llegan `presentacion` y la `descripcion` de su sistema,
+y una prueba comprueba que ningún hecho aparezca en su página. El caso real no se versiona, porque este
+repositorio es público: `config/caso_ejemplo.yaml` es un ejemplo de otro tema que documenta el formato.
+
+### Entrevistas (`reviewer/entrevista.py` y `reviewer/paginas_entrevista.py`)
+
+| Tabla | Contenido |
+|---|---|
+| `sim.citas` | equipo, cliente, módulo, horas, objetivo y preguntas; `cierre` es el fin real |
+| `sim.asistencias` | quién entró a cada cita |
+| `sim.mensajes` | la conversación, con quién preguntó, el tipo de pregunta y si tuvo respuesta |
+| `sim.hechos_obtenidos` | qué hecho se mencionó u obtuvo, y con cuál pregunta |
+
+Cada pregunta hace dos llamadas a DeepSeek. El **selector** recibe los temas de ese cliente y devuelve
+identificadores; el servidor descarta los que no le corresponden y admite dos por turno. El **cliente** recibe su
+personaje, la conversación y solo lo que se desbloqueó. El requisito de referencia no se envía en ninguna.
+
+- La hora la da la base. Las reservas pasan de a una por un bloqueo, y un índice único impide repetir la hora.
+- Se atiende una pregunta por equipo a la vez, sin mantener abierta la transacción mientras responde DeepSeek.
+- Si DeepSeek falla, la pregunta queda marcada, el cierre se corre (hasta 15 minutos) y una cita sin ninguna
+  respuesta no gasta cupo.
+- La sala no usa JavaScript: la conversación va en un marco que se recarga cada 4 segundos.
+- El contenedor `portal` recibe por esto la clave de DeepSeek, y gunicorn usa hilos.
+- Las reglas (`simulador` en la configuración del curso) se editan en la página «Entrevistas».
+
 ### Revisiones bajo demanda (`reviewer/trabajador.py`)
 
 El contenedor `revisor` es un trabajador que toma las solicitudes de `portal.solicitudes` en orden,

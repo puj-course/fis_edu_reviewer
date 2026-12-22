@@ -1,0 +1,131 @@
+# Ejemplo de caso para el simulador de clientes. Sirve de guía: cámbielo y cárguelo en el portal, página «Caso».
+# No versione aquí un caso real: este repositorio es público y los hechos contienen las soluciones.
+nombre: Bicicletas del campus
+# Lo único que leen los estudiantes, junto con la «descripcion» de su sistema.
+presentacion: |
+  La universidad presta bicicletas entre sus sedes. Hoy todo se anota en un cuaderno y nadie sabe con certeza
+  cuántas hay disponibles.
+clientes:
+  - id: C1
+    nombre: Marta Ruiz
+    cargo: Coordinadora de préstamos
+    personalidad: Práctica y directa. Cuenta anécdotas del mostrador y se impacienta con los tecnicismos.
+    limites: Decide sobre los préstamos. No decide sobre presupuesto ni sanciones.
+    duracion: 60                 # minutos por cita
+    horario:
+      - {dia: martes, desde: "08:00", hasta: "12:00"}
+      - {dia: jueves, desde: "14:00", hasta: "17:00"}
+  - id: C2
+    nombre: Óscar Peña
+    cargo: Jefe de mantenimiento
+    personalidad: Cauteloso y detallista. Responde con ejemplos de cosas que salieron mal.
+    limites: Decide qué bicicleta sale de servicio. No atiende a los usuarios.
+    duracion: 60
+    horario:
+      - {dia: miércoles, desde: "08:00", hasta: "13:00"}
+product_owner:
+  nombre: Elena Díaz
+  cargo: Product Owner
+  personalidad: Ordenada. Pide evidencia antes de aceptar una historia.
+sistemas:
+  - id: S1
+    nombre: Préstamos
+    descripcion: Registrar préstamos y devoluciones, y conocer las bicicletas disponibles en cada sede.
+    prioridades: Primero la disponibilidad confiable; los reportes pueden esperar.
+    por_cliente:
+      C1:
+        apertura: Ayer entregué una bicicleta que figuraba en el taller. ¿Cómo evito eso?
+        situacion: Hay 20 bicicletas en dos sedes. B07 está en el taller, pero el cuaderno dice que está disponible.
+      C2:
+        apertura: Me devuelven bicicletas dañadas y nadie me avisa.
+        situacion: B07 tiene los frenos en revisión desde el lunes.
+    modulos:
+      - id: "01"
+        nombre: Préstamos
+        tipo: fijo               # fijo | electivo
+        vistas:                  # qué hace cada cliente en el módulo; vacío = sin acceso
+          C1: Registrar préstamos y devoluciones
+          C2: Consultar bicicletas prestadas
+      - id: "02"
+        nombre: Reportes
+        tipo: electivo
+        vistas:
+          C1: Consultar uso por sede
+          C2: ""
+hechos:
+  - id: S1-RN-01
+    sistema: S1
+    modulo: "01"
+    clientes: [C1]               # quiénes lo saben
+    tipo: regla                  # funcional | regla | excepcion | permiso | no_funcional
+    se_revela_si: preguntan cuántas bicicletas puede tener una persona o qué pasa si no devuelve
+    # A una pregunta general contesta algo vago; solo si precisan o repreguntan dice lo concreto.
+    respuesta_vaga: Le presto a todo el mundo, siempre que esté al día.
+    lo_que_dice: Si alguien no ha devuelto la suya, no le presto otra, así llore.
+    referencia: Una persona con un préstamo activo no puede iniciar otro.
+    importancia: esencial        # esencial | deseable
+  - id: S1-RN-02
+    sistema: S1
+    modulo: "01"
+    clientes: [C1]
+    tipo: regla
+    se_revela_si: preguntan por la hora límite de devolución
+    respuesta_vaga: Las devuelven por la tarde, antes de que yo me vaya.
+    lo_que_dice: Yo recibo hasta las seis de la tarde, cuando cierro el mostrador.
+    referencia: La devolución vence a las 18:00 del mismo día. Hay que resolver el conflicto con mantenimiento.
+  - id: S1-EX-01
+    sistema: S1
+    modulo: "01"
+    clientes: [C2]
+    tipo: excepcion
+    se_revela_si: preguntan cuándo revisa las bicicletas o a qué hora las necesita
+    respuesta_vaga: Las necesito temprano para revisarlas.
+    lo_que_dice: A las cinco tengo que tenerlas todas acá, o no alcanzo a revisarlas.
+    referencia: Mantenimiento necesita las bicicletas a las 17:00, antes del cierre del mostrador.
+    contradice: S1-RN-02         # otro hecho del mismo sistema que sabe un cliente distinto
+  - id: S1-NF-01
+    sistema: S1
+    modulo: "01"
+    clientes: [C1]
+    tipo: no_funcional
+    calidad: desempeno           # adecuacion_funcional | desempeno | compatibilidad | usabilidad | fiabilidad | seguridad | mantenibilidad | portabilidad
+    se_revela_si: preguntan por las horas de mayor movimiento o por las filas
+    respuesta_vaga: En las mañanas hay mucho movimiento. Tiene que ser rápido.
+    lo_que_dice: A las siete se me hace una fila hasta la puerta. Cada segundo cuenta.
+    referencia: Registrar un préstamo toma menos de 2 segundos con 30 usuarios simultáneos.
+  - id: S1-NF-02
+    sistema: S1
+    clientes: [C1]
+    tipo: no_funcional
+    calidad: fiabilidad
+    se_revela_si: preguntan qué pasa cuando se cae la red
+    respuesta_vaga: El internet falla a veces, pero uno se defiende.
+    lo_que_dice: Cuando se va el internet sigo prestando igual, con el cuaderno.
+    referencia: Los préstamos hechos sin conexión se sincronizan sin duplicados en menos de 10 minutos al volver la red.
+  - id: S1-NF-03
+    sistema: S1
+    clientes: [C2]
+    tipo: no_funcional
+    calidad: seguridad
+    se_revela_si: preguntan quién puede cambiar el estado de una bicicleta o por cambios sin autorización
+    respuesta_vaga: Hay que tener control sobre quién toca las bicicletas.
+    lo_que_dice: Una vez alguien marcó como lista una bicicleta sin frenos. Nunca supe quién fue.
+    referencia: El 100 % de los cambios de estado guarda autor, fecha y motivo.
+  - id: S1-NF-04
+    sistema: S1
+    clientes: [C1]
+    tipo: no_funcional
+    calidad: usabilidad
+    se_revela_si: preguntan quién atiende el mostrador o cuánto tardan en aprender
+    respuesta_vaga: Que sea fácil, que cualquiera lo pueda manejar.
+    lo_que_dice: Los monitores cambian cada semana y no hay tiempo de explicarles.
+    referencia: Un monitor nuevo registra su primer préstamo sin ayuda en menos de 3 minutos.
+  - id: S1-FU-01
+    sistema: S1
+    modulo: "02"
+    clientes: [C1]
+    tipo: funcional
+    se_revela_si: preguntan qué informes entrega o a quién le rinde cuentas
+    lo_que_dice: Cada mes me piden cuántas prestamos por sede y las cuento a mano.
+    referencia: Consultar el número de préstamos por sede en un rango de fechas.
+    importancia: deseable

@@ -13,7 +13,8 @@ import re
 
 from flask import abort, g, redirect, request, session
 
-from . import configuracion, portal as p
+from . import configuracion, paginas_caso, portal as p
+from .caso import nombre_sistema
 from .sitio import E, _hero, _tabla
 
 ROLES = ("Desarrollador", "Scrum Master", "QA Lead")
@@ -110,9 +111,10 @@ def registrar(app, cfg, cfg_vista) -> None:
         editar = p.es_admin() and not visto
         lista = p.q("""SELECT e.*, count(i.login) AS n FROM sim.equipos e LEFT JOIN sim.integrantes i ON i.equipo_id = e.id
                        WHERE e.periodo = %s GROUP BY e.id ORDER BY e.clase, length(e.codigo), e.codigo""", periodo)
+        caso = paginas_caso.publicado(periodo)
         repos, error = ([], None) if visto else p.repos_del_periodo(c)
         por_repo = {x["repo"].lower(): x for x in repos}
-        filas = [[f'<a href="{r}grupos/{e["id"]}"><b>{E(e["clase"])} · {E(e["codigo"])}</b></a>', E(e["nombre"] or "—"), E(e["sistema"] or "sin asignar"),
+        filas = [[f'<a href="{r}grupos/{e["id"]}"><b>{E(e["clase"])} · {E(e["codigo"])}</b></a>', E(e["nombre"] or "—"), E(nombre_sistema(caso, e["sistema"]) or "sin asignar"),
                   str(e["n"]), f'<a href="https://github.com/{E(e["repo"])}"><code>{E(e["repo"].split("/")[-1])}</code></a>',
                   "—" if visto else chip_repo(e, c, por_repo, error),
                   '<span class="chip ok">activo</span>' if e["activo"] else '<span class="chip neu">inactivo</span>'] for e in lista]
@@ -120,7 +122,7 @@ def registrar(app, cfg, cfg_vista) -> None:
         sueltos = [x["equipo"] for x in repos if x["repo"].lower() not in registrados and not x["excluido"]]
         nuevo = f"""<h2>Crear grupos</h2><div class="card"><form method="post" action="{r}grupos" class="f">{p.campo_csrf()}<div class="campos">
 <div><label for="cl">Número de clase</label><input id="cl" type="text" name="clase" required pattern="[A-Za-z0-9-]{{1,12}}" placeholder="1204"></div>
-<div><label for="ca">Cuántos grupos</label><input id="ca" type="number" name="cantidad" min="1" max="12" value="5" required></div></div>
+<div><label for="ca">Cuántos grupos</label><input id="ca" type="number" name="cantidad" min="1" max="12" value="4" required></div></div>
 <div><button class="btn">Crear grupos</button> <span class="mut" style="font-size:13px">Se registran como G1, G2… con el repo
 <code>{E(c["repo_prefijo"])}&lt;clase&gt;_G1</code>. No se crea nada en GitHub y los grupos que ya existan no cambian.</span></div></form></div>""" if editar else ""
         periodos = "".join(f'<button class="btn peq sec" name="periodo" value="{E(x)}">{E(x)}</button> ' for x in configuracion.periodos_anteriores(p._con()) if x != visto)
@@ -154,6 +156,15 @@ def registrar(app, cfg, cfg_vista) -> None:
         r, c = p.raiz(), cfg()
         editar = p.es_admin() and e["periodo"] == str(c["periodo"])
         base = f'{r}grupos/{e["id"]}'
+        caso = paginas_caso.publicado(e["periodo"])
+        if caso:
+            sistemas = [("", "Sin asignar")] + [(s["id"], f'{s["id"]} · {s["nombre"]}') for s in caso["sistemas"]]
+            if e["sistema"] not in dict(sistemas):
+                sistemas.append((e["sistema"], e["sistema"]))
+            campo_sistema = '<select id="si" name="sistema">' + "".join(
+                f'<option value="{E(v)}"{" selected" if v == e["sistema"] else ""}>{E(t)}</option>' for v, t in sistemas) + "</select>"
+        else:
+            campo_sistema = f'<input id="si" type="text" name="sistema" maxlength="120" value="{E(e["sistema"])}">'
         filas = []
         for x in p.q("""SELECT i.login, i.github, i.rol, u.nombre, u.activo, u.ultimo_ingreso FROM sim.integrantes i
                         JOIN portal.usuarios u USING (login) WHERE i.equipo_id = %s ORDER BY u.nombre""", e["id"]):
@@ -173,7 +184,7 @@ def registrar(app, cfg, cfg_vista) -> None:
 <div><button class="btn">Guardar integrantes</button></div></form></div>
 <h2>Datos del grupo</h2><div class="card"><form method="post" action="{base}" class="f">{p.campo_csrf()}<div class="campos">
 <div><label for="no">Nombre del equipo</label><input id="no" type="text" name="nombre" maxlength="80" value="{E(e["nombre"])}"></div>
-<div><label for="si">Sistema asignado</label><input id="si" type="text" name="sistema" maxlength="120" value="{E(e["sistema"])}"></div>
+<div><label for="si">Sistema asignado</label>{campo_sistema}</div>
 <div><label for="re">Repositorio</label><input id="re" type="text" name="repo" required value="{E(e["repo"])}"></div>
 <div><label for="ac">Estado</label><select id="ac" name="activo"><option value="1">Activo</option><option value="0"{"" if e["activo"] else " selected"}>Inactivo (sin acceso para sus estudiantes)</option></select></div></div>
 <div><button class="btn">Guardar datos</button></div></form></div>""" if editar else ""
@@ -181,7 +192,7 @@ def registrar(app, cfg, cfg_vista) -> None:
             formularios += (f'<form method="post" action="{base}/eliminar" style="margin-top:12px">{p.campo_csrf()}'
                             '<button class="btn peligro peq">Eliminar este grupo vacío</button></form>')
         cuerpo = (_hero(f'<a href="{r}grupos">Grupos</a> · período {E(e["periodo"])}', f'{E(e["clase"])} · {E(e["codigo"])}' + (f' · {E(e["nombre"])}' if e["nombre"] else ""),
-                        f'{E(e["sistema"] or "Sin sistema asignado")} · <a href="https://github.com/{E(e["repo"])}">{E(e["repo"])}</a>')
+                        f'{E(nombre_sistema(caso, e["sistema"]) or "Sin sistema asignado")} · <a href="https://github.com/{E(e["repo"])}">{E(e["repo"])}</a>')
                   + fallas + mostrar + "<h2>Integrantes</h2>"
                   + _tabla(["Nombre", "Usuario", "Rol", "GitHub", "Último ingreso", ""], filas) + formularios)
         return p.responder(f'{e["clase"]} {e["codigo"]}', cuerpo, "grupos", 400 if errores else 200)
@@ -237,6 +248,9 @@ def registrar(app, cfg, cfg_vista) -> None:
         if p.q("SELECT 1 FROM sim.integrantes WHERE equipo_id = %s", eid):
             p.avisar("El grupo tiene integrantes: quítelos antes de eliminarlo.", "bad")
             return redirect(f"../{eid}")
+        if p.q("SELECT 1 FROM sim.citas WHERE equipo_id = %s", eid):
+            p.avisar("El grupo tiene entrevistas registradas: déjelo inactivo en lugar de eliminarlo.", "bad")
+            return redirect(f"../{eid}")
         p.ejecutar("DELETE FROM sim.equipos WHERE id = %s", eid)
         p.auditar("grupo_eliminado", f"{e['periodo']} {e['clase']} {e['codigo']}")
         p.avisar("Grupo eliminado.")
@@ -262,6 +276,8 @@ def registrar(app, cfg, cfg_vista) -> None:
         if request.method == "POST":
             nuevo = copy.deepcopy(configuracion.sin_rubricas(c))
             nuevo.update(periodo=f.get("periodo", "").strip(), repo_prefijo=f.get("prefijo", "").strip(), repos_excluir=[])
+            if nuevo.get("simulador"):
+                nuevo["simulador"]["inicio"] = ""  # la primera semana es de cada período
             for k in claves:
                 nuevo["entregas"][k]["fecha"] = f.get(f"fecha_{k}", "")
             errores = configuracion.validar_periodo_nuevo(c, nuevo, configuracion.periodos_anteriores(p._con()))
@@ -303,6 +319,10 @@ def registrar(app, cfg, cfg_vista) -> None:
             return p.responder("Mi equipo", _hero(f"Período {E(str(c['periodo']))}", "Mi equipo")
                                + '<div class="aviso">Su cuenta no está en un grupo activo de este período. Escríbale al profesor.</div>', "mi-equipo")
         e = filas[0]
+        caso = paginas_caso.publicado(e["periodo"])
+        # Solo los textos escritos para estudiantes; nada más del caso debe salir en esta página.
+        sistema = next((s for s in (caso or {}).get("sistemas", []) if s["id"] == e["sistema"]), None)
+        textos = [x for x in ((caso or {}).get("presentacion"), (sistema or {}).get("descripcion")) if x]
         integrantes = p.q("""SELECT u.nombre, i.rol, i.github FROM sim.integrantes i JOIN portal.usuarios u USING (login)
                              WHERE i.equipo_id = %s ORDER BY u.nombre""", e["id"])
         hoy, entregas = dt.date.today(), []
@@ -312,8 +332,9 @@ def registrar(app, cfg, cfg_vista) -> None:
             entregas.append([E(c["_rubricas"].get(k, {}).get("nombre", k)), f"{fecha:%d/%m/%Y}",
                              "cerrada" if dias < 0 else "es hoy" if dias == 0 else "falta 1 día" if dias == 1 else f"faltan {dias} días"])
         cuerpo = (_hero(f'Período {E(e["periodo"])} · clase {E(e["clase"])} · {E(e["codigo"])}', E(e["nombre"] or f'Grupo {e["codigo"]}'),
-                        f'{E(e["sistema"] or "El profesor aún no ha asignado el sistema")}',
+                        f'{E(nombre_sistema(caso, e["sistema"]) or "El profesor aún no ha asignado el sistema")}',
                         f'<a class="btn sec" href="https://github.com/{E(e["repo"])}">Abrir el repositorio</a>')
+                  + (f'<h2>El caso</h2><div class="card">{"".join(paginas_caso._parrafos(x) for x in textos)}</div>' if textos else "")
                   + '<h2>Integrantes</h2>'
                   + _tabla(["Nombre", "Rol", "GitHub"], [[E(x["nombre"]), E(x["rol"]), f'@{E(x["github"])}' if x["github"] else "sin registrar"] for x in integrantes])
                   + "<h2>Entregas</h2>" + _tabla(["Entrega", "Fecha de corte", ""], entregas))

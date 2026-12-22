@@ -49,3 +49,13 @@ senales:
 # Etiqueta de la bitácora que el agente crea en cada repo de equipo.
 # Las issues con esta etiqueta se excluyen de todas las métricas.
 etiqueta_bitacora: fis-reviewer
+
+# Entrevistas con los clientes simulados (página «Entrevistas»).
+simulador:
+  inicio: ""             # un día de la primera semana del proyecto, AAAA-MM-DD; vacío = sin semanas numeradas
+  semanas: 16
+  semanas_contexto: 3    # semanas para conocer el problema; después, requerimientos por módulo
+  citas_por_semana: 3    # tope por equipo, sumando todos los clientes
+  horas_cancelar: 12     # antelación mínima para cancelar
+  preguntas_minimas: 5   # preparadas al reservar; en la entrevista no hay límite
+  dias_agenda: 14        # con cuántos días de anticipación se puede reservar

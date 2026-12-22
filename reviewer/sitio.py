@@ -109,8 +109,8 @@ nav .sep{width:1px;background:rgba(255,255,255,.25);margin:6px 6px 0}
 
 # Primero lo que se analiza (de lo general a cada equipo y estudiante); después, la operación del agente.
 NAV = [("", "Panorama"), ("equipos", "Equipos"), ("agil", "Ágil"), ("calidad", "Sonar"), ("estudiantes", "Estudiantes"),
-       ("ia", "Uso de IA"), ("tableros", "Tableros"), None, ("revisiones", "Revisiones"), ("rubricas", "Rúbricas"), ("grupos", "Grupos"), ("agente", "El agente")]
-NAV_ESTUDIANTE = [("mi-equipo", "Mi equipo")]
+       ("ia", "Uso de IA"), ("tableros", "Tableros"), None, ("revisiones", "Revisiones"), ("rubricas", "Rúbricas"), ("simulador", "Entrevistas"), ("casos", "Caso"), ("grupos", "Grupos"), ("agente", "El agente")]
+NAV_ESTUDIANTE = [("mi-equipo", "Mi equipo"), ("entrevistas", "Entrevistas")]
 
 
 def corto(eq: str) -> str:
