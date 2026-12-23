@@ -50,6 +50,7 @@ def app(monkeypatch):
     monkeypatch.setenv("SITIO_SECRETO", "secreto-de-prueba")
     monkeypatch.setenv("SITIO_PASSWORD", CLAVE)
     monkeypatch.setenv("SITIO_USUARIO", "profe")
+    monkeypatch.setenv("SITIO_CAPTCHA", "0")  # tiene sus propias pruebas en test_seguridad.py
     monkeypatch.setattr(portal, "ITERACIONES", 1000)
     monkeypatch.setattr(portal, "repos_del_periodo", lambda cfg: ([], None))
     monkeypatch.setattr(portal.hash_clave, "__defaults__", (1000,))

@@ -25,6 +25,7 @@ services:
     environment:
       FIS_PG_DSN: postgresql://fis:prueba@base:5432/fis
       TZ: America/Bogota
+      SITIO_CAPTCHA: ${SITIO_CAPTCHA:-1}
       PYTHONUNBUFFERED: "1"
       PYTHONDONTWRITEBYTECODE: "1"
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}

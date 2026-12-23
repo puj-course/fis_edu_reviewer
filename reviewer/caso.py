@@ -21,6 +21,7 @@ CALIDADES = {"adecuacion_funcional": "Adecuación funcional", "desempeno": "Efic
 DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado")
 IMPORTANCIAS = ("esencial", "deseable")
 MIN_CALIDADES = 4
+PRACTICA = " · práctica"  # los grupos de práctica del profesor viven en «período · práctica» y usan el caso de ese período
 
 CAMPOS = {
     "caso": {"nombre", "presentacion", "clientes", "product_owner", "sistemas", "hechos"},

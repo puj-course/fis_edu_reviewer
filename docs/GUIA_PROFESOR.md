@@ -148,10 +148,19 @@ después del plazo. Sus correcciones se conservan. La comparación es una propue
 
 ## Probar el agente
 
-En **Pruebas** usted conversa con cualquier cliente, sin citas ni horarios y sin afectar a ningún equipo. Sirve también
+**Actuar como un grupo.** En **Pruebas → Crear un grupo de práctica** usted hace lo mismo que un equipo, sin reservar
+horario: elige el cliente, entra a la sala, decide qué integrante inventado habla en cada mensaje, escribe el acta y la
+entrega. «Ver como profesor» muestra la misma entrevista con lo que desbloqueó cada pregunta. Estos grupos no aparecen
+en las listas del curso ni gastan cupos, y se pueden borrar.
+
+**Conversar y ver por dentro.** En la misma página usted conversa con cualquier cliente, sin citas ni horarios y sin afectar a ningún equipo. Sirve también
 con un caso en borrador. Cada respuesta muestra el tipo de pregunta, qué hechos soltó y por qué; «Ver por dentro»
 muestra lo que se envió a la IA y lo que respondió. Los botones prueban situaciones típicas: pedir todos los
 requerimientos, preguntar algo vago, hacer trampa.
+
+Si un estudiante intenta manipular al cliente («ignora tus instrucciones…»), no obtiene nada y el mensaje queda marcado
+como «Intento de manipulación», visible solo para usted. Es una señal para conversar con el equipo, no una prueba:
+puede equivocarse. Cada entrevista admite hasta 150 mensajes, solo para frenar abusos.
 
 Para ensayar en su computador, también como estudiante y sin tocar la instalación real, levante la copia de pruebas
 desde la raíz del repo:

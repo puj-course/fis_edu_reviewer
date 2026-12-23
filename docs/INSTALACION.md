@@ -114,7 +114,7 @@ ponga `SITIO_BIND=127.0.0.1` y apunte el túnel a `http://127.0.0.1:<SITIO_PORT>
 `X-Forwarded-Proto: https`).
 
 Cuando el sitio ya solo se use por HTTPS, ponga `SITIO_HTTPS=1` en `deploy/.env` (la cookie viaja
-solo cifrada aunque el proxy no envíe la cabecera) y aplique con
+solo cifrada aunque el proxy no envíe la cabecera y el navegador recuerda usar siempre HTTPS) y aplique con
 `docker compose -f deploy/docker-compose.yml up -d portal`. Ponga también la URL pública en
 `SITIO_URL` (por ejemplo `https://<dominio>/fis`) y aplique con `up -d metabase`: Metabase la necesita
 para que los tableros incrustados carguen.
@@ -173,6 +173,10 @@ cd ~/fis_edu_reviewer/deploy && docker compose exec revisor python -m reviewer u
 Genera una contraseña y la muestra una sola vez (o use la de la variable `CLAVE_NUEVA`).
 `usuario listar` muestra las cuentas y `usuario quitar <usuario>` desactiva una. La sesión dura 12 horas
 (`SITIO_SESION_HORAS`); tras 5 intentos fallidos la cuenta espera 5 minutos.
+
+El ingreso pide las letras de una imagen. Si alguien no puede leerla (por ejemplo, usa lector de pantalla), ponga
+`SITIO_CAPTCHA=0` en `deploy/.env` y aplique con `docker compose -f deploy/docker-compose.yml up -d portal`: se apaga
+para todos, y los límites de intentos siguen activos.
 
 ## 6. Cargar entregas pasadas
 

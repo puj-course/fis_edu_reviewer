@@ -319,7 +319,7 @@ def _wiki(repo: str, token: str | None) -> dict:
         # git sobre HTTPS no acepta "Bearer" con tokens fine-grained: va como autenticación básica.
         basica = base64.b64encode(f"x-access-token:{token}".encode()).decode()
         cmd += ["-c", f"http.extraheader=Authorization: Basic {basica}"]
-    cmd += ["clone", "--depth", "1", "--quiet", url, destino]
+    cmd += ["-c", "core.symlinks=false", "clone", "--depth", "1", "--quiet", url, destino]
     try:
         r = subprocess.run(
             cmd,
@@ -331,6 +331,8 @@ def _wiki(repo: str, token: str | None) -> dict:
             return {"existe": False, "paginas": {}}
         paginas = {}
         for nombre in sorted(os.listdir(destino)):
+            if os.path.islink(os.path.join(destino, nombre)):
+                continue  # un enlace podría apuntar a archivos de este servidor
             if nombre.startswith(".") or not _PATRON_DOCS.search(nombre):
                 continue
             if len(paginas) >= 40:

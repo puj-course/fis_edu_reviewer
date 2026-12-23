@@ -51,7 +51,8 @@ def _clonar(repo: str, sha: str, destino: str) -> None:
                    GIT_CONFIG_VALUE_0="Authorization: Basic " + base64.b64encode(f"x-access-token:{token}".encode()).decode())
     codigo = os.path.join(destino, "codigo")
     for cmd in (["git", "init", "-q", codigo], ["git", "-C", codigo, "fetch", "-q", "--depth", "1", f"https://github.com/{repo}.git", sha],
-                ["git", "-C", codigo, "checkout", "-q", "FETCH_HEAD"]):
+                # Los enlaces simbólicos quedan como texto: no pueden apuntar a archivos de este servidor.
+                ["git", "-C", codigo, "-c", "core.symlinks=false", "checkout", "-q", "FETCH_HEAD"]):
         subprocess.run(cmd, check=True, env=env, timeout=600, capture_output=True)
 
 

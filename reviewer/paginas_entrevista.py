@@ -10,11 +10,12 @@ from __future__ import annotations
 import datetime as dt
 import json
 import time
+from urllib.parse import urlencode
 
 from flask import Response, abort, g, redirect, request
 
 from . import comprension as co, configuracion, entrevista as en, paginas_caso, portal as p
-from .caso import CALIDADES, DIAS, TIPOS, hechos_de, nombre_sistema
+from .caso import CALIDADES, DIAS, PRACTICA, TIPOS, hechos_de, nombre_sistema
 from .github import GitHubError
 from .sitio import CSS, E, _hero, _kpis, _tabla
 
@@ -96,6 +97,16 @@ def _nombre_cliente(caso: dict | None, cid: str) -> str:
     return next((x["nombre"] for x in (caso or {}).get("clientes", []) if x["id"] == cid), cid)
 
 
+def practica(c: dict) -> bool:
+    """Si la cita es de un grupo de práctica del profesor."""
+    return c["periodo"].endswith(PRACTICA)
+
+
+def como_grupo(c: dict) -> bool:
+    """Si el profesor está actuando como el equipo. Con `?ver=profesor` vuelve a su vista."""
+    return practica(c) and p.es_admin() and request.args.get("ver") != "profesor"
+
+
 def niveles_de(filas: list[dict]) -> dict:
     """{hecho: nivel más alto} a partir de filas con hecho y nivel."""
     n = {}
@@ -117,10 +128,12 @@ def registrar(app, cfg, cfg_vista) -> None:
     def cita_o_404(cid: int, del_equipo: bool = False) -> dict:
         """La cita, si quien la pide puede verla. `del_equipo`: además debe ser integrante del equipo."""
         filas = citas("WHERE c.id = %s", cid) or abort(404)
+        if practica(filas[0]) and p.es_admin():
+            return filas[0]
         if del_equipo or not personal():
             e = mi_grupo()
             if e is None or e["id"] != filas[0]["equipo_id"]:
-                abort(404)
+                p.denegar(404)
         return filas[0]
 
     def contexto(e: dict | None) -> tuple[dict | None, dict | None]:
@@ -249,9 +262,16 @@ def registrar(app, cfg, cfg_vista) -> None:
         return bool(p.q("SELECT 1 FROM sim.citas c JOIN sim.mensajes m ON m.cita_id = c.id WHERE c.equipo_id = %s AND c.cliente = %s AND c.id <> %s AND m.de = 'equipo' LIMIT 1",
                         c["equipo_id"], c["cliente"], c["id"]))
 
+    def habla(c: dict) -> str:
+        """Quién escribe. En un grupo de práctica lo elige el profesor."""
+        if not practica(c):
+            return g.usuario["login"]
+        x = request.values.get("quien", "")
+        return x if x in en.PRACTICANTES else next(iter(en.PRACTICANTES))
+
     def abrir_sala(c: dict, caso: dict) -> None:
         """Registra la asistencia y, la primera vez, deja el saludo del cliente."""
-        p.ejecutar("INSERT INTO sim.asistencias (cita_id, login) VALUES (%s, %s) ON CONFLICT DO NOTHING", c["id"], g.usuario["login"])
+        p.ejecutar("INSERT INTO sim.asistencias (cita_id, login) VALUES (%s, %s) ON CONFLICT DO NOTHING", c["id"], habla(c))
         if c["abierta"]:
             return
         saludo = en.saludo(next(x for x in caso["clientes"] if x["id"] == c["cliente"]), c["ahora"], conocidos(c))
@@ -260,22 +280,29 @@ def registrar(app, cfg, cfg_vista) -> None:
 
     def sala(c: dict, texto: str = "", error: str = ""):
         r, caso, est = p.raiz(), paginas_caso.publicado(c["periodo"]), en.estado(c)
-        base, soy = f'{r}entrevistas/{c["id"]}', not personal()
+        base, soy = f'{r}entrevistas/{c["id"]}', not personal() or como_grupo(c)
         disponible = caso and any(x["id"] == c["cliente"] for x in caso["clientes"]) and any(x["id"] == c["sistema"] for x in caso["sistemas"])
         if soy and est == "en_curso" and disponible:
             abrir_sala(c, caso)
-        marco = f'<iframe title="Conversación" src="{base}/conversacion" style="width:100%;height:58vh;border:1px solid var(--bd);border-radius:12px;background:var(--card)"></iframe>'
+        marco = f'<iframe title="Conversación" src="{base}/conversacion{"" if soy else "?ver=profesor"}" style="width:100%;height:58vh;border:1px solid var(--bd);border-radius:12px;background:var(--card)"></iframe>'
         volver = f'<a href="{r}entrevistas">Entrevistas</a>' if soy else f'<a href="{r}simulador">Entrevistas</a> · <a href="{r}simulador/{c["equipo_id"]}">{E(c["clase"])} {E(c["codigo"])}</a>'
         hero = _hero(volver, E(_nombre_cliente(caso, c["cliente"])), f'{_fecha(c["inicio"])} a {c["fin"]:%H:%M} · {E(_nombre_modulo(caso, c["sistema"], c["modulo"]))} · {_chip(c)}')
+        if practica(c):
+            volver = f'<a href="{r}pruebas/grupos/{c["equipo_id"]}">Práctica · grupo {E(c["codigo"])}</a>'
+        elegir = "" if not practica(c) else '<div><label for="qu">Quién habla</label><select id="qu" name="quien">' + "".join(
+            f'<option value="{E(n)}"{" selected" if n == habla(c) else ""}>{E(n)} · {E(rol)}</option>' for n, rol in en.PRACTICANTES.items()) + "</select></div>"
         preparacion = (f'<h3>Objetivo</h3><p>{E(c["objetivo"])}</p><h3>Preguntas preparadas</h3><ol style="margin:0;padding-left:20px">'
                        + "".join(f"<li>{E(x)}</li>" for x in c["preguntas"]) + "</ol>")
         partes = [hero, paginas_caso._fallas("No se envió.", [error] if error else [])]
+        if practica(c) and p.es_admin():
+            partes.append(f'<p class="mut">{"Usted actúa como el equipo: ve lo mismo que un estudiante." if soy else "Vista del profesor: junto a cada mensaje aparece qué hecho desbloqueó."} '
+                          f'<a href="{base}{"?ver=profesor" if soy else ""}">{"Ver como profesor" if soy else "Volver a actuar como el equipo"}</a></p>')
         if est == "en_curso":
             if not disponible:
                 partes.append('<div class="aviso">El cliente no está disponible en este momento. Avísenle al profesor.</div>')
             elif soy:
                 partes.append(f"""<div class="card" style="margin-bottom:14px"><form method="post" action="{base}/preguntar" class="f">{p.campo_csrf()}
-<div><label for="te">Su mensaje</label><textarea id="te" name="texto" required autofocus maxlength="{en.MAX_PREGUNTA}" style="min-height:76px;font-family:inherit">{E(texto)}</textarea></div>
+{elegir}<div><label for="te">Su mensaje</label><textarea id="te" name="texto" required autofocus maxlength="{en.MAX_PREGUNTA}" style="min-height:76px;font-family:inherit">{E(texto)}</textarea></div>
 <div><button class="btn">Enviar</button> <span class="mut" style="font-size:13px">Salude y diga quién es y qué hace en el equipo: el cliente no lo sabe. La respuesta tarda unos segundos. Lo más reciente aparece arriba y lo ve todo el equipo.</span></div></form></div>""")
             partes.append(marco + f'<details style="margin-top:14px"><summary>Su preparación</summary><div class="card">{preparacion}</div></details>')
             if soy:
@@ -298,10 +325,10 @@ def registrar(app, cfg, cfg_vista) -> None:
             limite = dt.timedelta(hours=en.reglas(cfg())["horas_cancelar"])
             if est == "programada" and (c["inicio"] - c["ahora"] >= limite if soy else p.es_admin()):
                 partes.append(f'<form method="post" action="{base}/cancelar" style="margin-top:14px">{p.campo_csrf()}<button class="btn peligro peq">Cancelar la cita</button></form>')
-            if p.es_admin() and est in ("realizada", "no_asistio") and not c["devuelta"]:
+            if p.es_admin() and not practica(c) and est in ("realizada", "no_asistio") and not c["devuelta"]:
                 partes.append(f'<form method="post" action="{r}simulador/citas/{c["id"]}/devolver" style="margin-top:14px">{p.campo_csrf()}<button class="btn sec peq">Devolver el cupo</button> '
                               '<span class="mut">El equipo podrá reservar una cita más en esa misma semana.</span></form>')
-        return p.responder("Entrevista", "".join(partes), "entrevistas" if soy else "simulador", 400 if error else 200)
+        return p.responder("Entrevista", "".join(partes), "pruebas" if practica(c) else "entrevistas" if soy else "simulador", 400 if error else 200)
 
     @app.get("/entrevistas/<int:cid>")
     def cita(cid):
@@ -310,10 +337,10 @@ def registrar(app, cfg, cfg_vista) -> None:
     @app.get("/entrevistas/<int:cid>/conversacion")
     def cita_conversacion(cid):
         c = cita_o_404(cid)
-        viva = en.estado(c) == "en_curso"
+        viva, marcas = en.estado(c) == "en_curso", personal() and not como_grupo(c)
         caso = paginas_caso.publicado(c["periodo"])
         hechos: dict = {}
-        if personal():
+        if marcas:
             for x in p.q("SELECT mensaje_id, hecho, nivel FROM sim.hechos_obtenidos WHERE cita_id = %s ORDER BY hecho", cid):
                 hechos.setdefault(x["mensaje_id"], []).append(x)
         filas = []
@@ -322,9 +349,9 @@ def registrar(app, cfg, cfg_vista) -> None:
             quien = _nombre_cliente(caso, c["cliente"]) if m["de"] == "cliente" else m["nombre"]
             nota = {"pendiente": '<div class="mut">El cliente está respondiendo…</div>',
                     "fallido": '<div class="chip warn">El cliente no pudo responder. Hagan la pregunta otra vez; el tiempo perdido se repone.</div>'}.get(m["estado"], "")
-            if personal() and m["de"] == "equipo" and m["estado"] == "listo":
+            if marcas and m["de"] == "equipo" and m["estado"] == "listo":
                 chips = "".join(f' <a target="_top" href="../../simulador/{c["equipo_id"]}"><span class="chip {NIVELES[h["nivel"]][0]}">{E(h["hecho"])} · {NIVELES[h["nivel"]][1]}</span></a>' for h in hechos.get(m["id"], []))
-                nota = f'<div style="margin-top:4px"><span class="chip neu">{E(en.CLASES.get(m["clase"], "Otra"))}</span>{chips}</div>'
+                nota = f'<div style="margin-top:4px"><span class="chip {"bad" if m["clase"] == "indebida" else "neu"}">{E(en.CLASES.get(m["clase"], "Otra"))}</span>{chips}</div>'
             filas.append(f'<div class="m {m["de"]}"><div class="mut">{E(quien)} · {m["hora"]:%H:%M}</div><div>{E(m["texto"]).replace(chr(10), "<br>")}</div>{nota}</div>')
         if viva:
             falta = max(int((c["cierre"] - c["ahora"]).total_seconds() // 60), 0)
@@ -342,9 +369,11 @@ body{{background:var(--card);padding:12px}}.m{{padding:10px 12px;border-radius:1
         c, texto = cita_o_404(cid, del_equipo=True), request.form.get("texto", "").strip()
         if en.estado(c) != "en_curso":
             p.avisar("La entrevista no está abierta.", "bad")
-            return redirect("../" + str(cid))
+            return redirect(f"../{cid}" + ("?" + urlencode({"quien": habla(c)}) if practica(c) else ""))
         if not texto or len(texto) > en.MAX_PREGUNTA:
             return sala(c, texto, f"Escriba una pregunta de hasta {en.MAX_PREGUNTA} caracteres.")
+        if c["respondidas"] >= en.MAX_POR_CITA:
+            return sala(c, texto, f"Llegaron al máximo de {en.MAX_POR_CITA} mensajes de esta entrevista.")
         caso = paginas_caso.publicado(c["periodo"])
         if not caso or not any(x["id"] == c["cliente"] for x in caso["clientes"]) or not any(x["id"] == c["sistema"] for x in caso["sistemas"]):
             return sala(c, texto, "El cliente no está disponible en este momento. Avísenle al profesor.")
@@ -356,11 +385,11 @@ body{{background:var(--card);padding:12px}}.m{{padding:10px 12px;border-radius:1
         abrir_sala(c, caso)
         p.ejecutar("UPDATE sim.mensajes SET estado = 'fallido' WHERE cita_id = %s AND estado = 'pendiente'", cid)
         previos = p.q("SELECT de, login, texto FROM sim.mensajes WHERE cita_id = %s AND estado = 'listo' ORDER BY id", cid)
-        mid = p.ejecutar("INSERT INTO sim.mensajes (cita_id, de, login, texto, estado) VALUES (%s, 'equipo', %s, %s, 'pendiente') RETURNING id", cid, g.usuario["login"], texto)[0]["id"]
+        mid = p.ejecutar("INSERT INTO sim.mensajes (cita_id, de, login, texto, estado) VALUES (%s, 'equipo', %s, %s, 'pendiente') RETURNING id", cid, habla(c), texto)[0]["id"]
         niveles = niveles_de(p.q("""SELECT h.hecho, h.nivel FROM sim.hechos_obtenidos h JOIN sim.citas c ON c.id = h.cita_id
                                     WHERE c.equipo_id = %s AND c.cliente = %s""", c["equipo_id"], c["cliente"]))
-        integrantes = p.q("SELECT i.login, i.github, u.nombre FROM sim.integrantes i JOIN portal.usuarios u USING (login) WHERE i.equipo_id = %s", c["equipo_id"])
-        yo, ya = g.usuario["login"], conocidos(c)
+        integrantes = [{"login": n, "nombre": n, "github": None} for n in en.PRACTICANTES] if practica(c) else p.q("SELECT i.login, i.github, u.nombre FROM sim.integrantes i JOIN portal.usuarios u USING (login) WHERE i.equipo_id = %s", c["equipo_id"])
+        yo, ya = habla(c), conocidos(c)
         p._con().commit()  # nada queda bloqueado mientras se espera al proveedor
         try:
             res = en.responder(caso, c["sistema"], c["cliente"], niveles, previos, texto, integrantes, quien=yo, conocidos=ya)
@@ -374,7 +403,7 @@ body{{background:var(--card);padding:12px}}.m{{padding:10px 12px;border-radius:1
                 p.q("UPDATE sim.citas SET ocupada = NULL, cierre = least(cierre + make_interval(secs => %s), fin + %s) WHERE id = %s",
                     time.perf_counter() - inicio, MARGEN_FALLA, cid)
             p._con().commit()
-            return redirect("../" + str(cid))
+            return redirect(f"../{cid}" + ("?" + urlencode({"quien": habla(c)}) if practica(c) else ""))
         with p._con().transaction():
             # Si otra petición dio por perdida esta (caducó), no se guarda una respuesta fuera de lugar.
             if p.q("UPDATE sim.mensajes SET estado = 'listo', clase = %s WHERE id = %s AND estado = 'pendiente' RETURNING id", res["clase"], mid):
@@ -383,7 +412,7 @@ body{{background:var(--card);padding:12px}}.m{{padding:10px 12px;border-radius:1
                     p.q("INSERT INTO sim.hechos_obtenidos (cita_id, hecho, nivel, mensaje_id) VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING", cid, hecho, nivel, mid)
                 p.q("UPDATE sim.citas SET ocupada = NULL WHERE id = %s", cid)
         p._con().commit()
-        return redirect("../" + str(cid))
+        return redirect(f"../{cid}" + ("?" + urlencode({"quien": habla(c)}) if practica(c) else ""))
 
     @app.post("/entrevistas/<int:cid>/terminar")
     def cita_terminar(cid):
@@ -525,24 +554,24 @@ body{{background:var(--card);padding:12px}}.m{{padding:10px 12px;border-radius:1
         vistas = sum(niveles.get(h["id"]) == "obtenido" and niveles.get(o) == "obtenido" for h, o in contradicciones)
         nf = [h for h in hechos if h["tipo"] == "no_funcional"]
         personas = p.q("""SELECT coalesce(u.nombre, x.login) AS nombre, count(*) AS n, count(DISTINCT m.cita_id) AS citas,
-                          count(*) FILTER (WHERE m.clase = 'seguimiento') AS seguimiento, count(*) FILTER (WHERE m.clase = 'abierta') AS abiertas,
+                          count(*) FILTER (WHERE m.clase = 'seguimiento') AS seguimiento, count(*) FILTER (WHERE m.clase = 'abierta') AS abiertas, count(*) FILTER (WHERE m.clase = 'indebida') AS indebidas,
                           count(*) FILTER (WHERE EXISTS (SELECT 1 FROM sim.hechos_obtenidos h WHERE h.mensaje_id = m.id AND h.nivel = 'obtenido')) AS utiles
                           FROM (SELECT login FROM sim.integrantes WHERE equipo_id = %s UNION SELECT m.login FROM sim.mensajes m JOIN sim.citas c ON c.id = m.cita_id WHERE c.equipo_id = %s AND m.de = 'equipo') x
                           LEFT JOIN portal.usuarios u ON u.login = x.login
                           LEFT JOIN (sim.mensajes m JOIN sim.citas c ON c.id = m.cita_id AND c.equipo_id = %s) ON m.login = x.login AND m.estado = 'listo'
                           GROUP BY 1 ORDER BY 1""", eid, eid, eid)
-        cuerpo = (_hero(f'<a href="{r}simulador">Entrevistas</a> · período {E(e["periodo"])}', f'{E(e["clase"])} · {E(e["codigo"])}', E(nombre_sistema(caso, e["sistema"]) or "Sin sistema asignado"))
+        cuerpo = (_hero(f'<a href="{r}pruebas/grupos/{eid}">Volver a actuar como el grupo</a>' if practica(e) else f'<a href="{r}simulador">Entrevistas</a> · período {E(e["periodo"])}', f'{E(e["clase"])} · {E(e["codigo"])}', E(nombre_sistema(caso, e["sistema"]) or "Sin sistema asignado"))
                   + _kpis([(f'{sum(niveles.get(h["id"]) == "obtenido" for h in esenciales)} / {len(esenciales)}', "Esenciales obtenidos"), (str(sum(v == "mencionado" for v in niveles.values())), "Mencionados sin aclarar"),
                            (str(sum(en_acta.get(h["id"]) == "completo" for h in esenciales)), "Esenciales bien registrados en actas"), (str(sum(en_hu.get(h["id"]) == "completo" for h in esenciales)), "Esenciales en historias"),
                            (f'{sum(niveles.get(h["id"]) == "obtenido" for h in nf)} / {len(nf)}', "No funcionales obtenidos"), (f"{vistas} / {len(contradicciones)}", "Contradicciones: oyeron las dos partes")])
                   + "<h2>Citas</h2>" + _tabla(["Cuándo", "Cliente", "Tema", "Objetivo", "Preguntas", "Estado", "Acta", ""], [[_fecha(x["inicio"]), E(_nombre_cliente(caso, x["cliente"])), E(_nombre_modulo(caso, x["sistema"], x["modulo"])),
                                                E(x["objetivo"]), str(x["respondidas"]), _chip(x),
                                                f'<a href="{r}simulador/citas/{x["id"]}/acta">{chip_acta(x, regla)}</a>' if chip_acta(x, regla) else "—", f'<a href="{r}entrevistas/{x["id"]}">Abrir</a>'] for x in reversed(suyas)], {4})
-                  + "<h2>Participación</h2>" + _tabla(["Estudiante", "Citas en que preguntó", "Preguntas", "Abiertas", "De seguimiento", "Con las que obtuvo algo"],
-                                                      [[E(x["nombre"]), str(x["citas"]), str(x["n"] if x["citas"] else 0), str(x["abiertas"]), str(x["seguimiento"]), str(x["utiles"])] for x in personas], {1, 2, 3, 4, 5})
+                  + "<h2>Participación</h2>" + _tabla(["Estudiante", "Citas en que preguntó", "Preguntas", "Abiertas", "De seguimiento", "Con las que obtuvo algo", "Intentos de manipulación"],
+                                                      [[E(x["nombre"]), str(x["citas"]), str(x["n"] if x["citas"] else 0), str(x["abiertas"]), str(x["seguimiento"]), str(x["utiles"]), f'<span class="chip bad">{x["indebidas"]}</span>' if x["indebidas"] else "0"] for x in personas], {1, 2, 3, 4, 5, 6})
                   + ('<h2>Escrito sin respaldo</h2><p class="mut">Requisitos del acta para los que no se encontró nada en la entrevista.</p>' + _tabla(["Acta", "Requisito", "Nota"], inventados) if inventados else "")
                   + (f'<p class="mut">Requisitos no funcionales escritos: {len(suyos_nf)}; con una medida: {sum(bool(co.medible(q)) for q in suyos_nf)}.</p>' if escritos else "")
-                  + '<h2 id="historias">Historias de usuario</h2>' + (f'<form method="post" action="{r}simulador/{eid}/historias" style="margin-bottom:10px">{p.campo_csrf()}<button class="btn peq">Actualizar desde GitHub</button> '
+                  + '<h2 id="historias">Historias de usuario</h2>' + ('<p class="mut">Un grupo de práctica no tiene repo en GitHub.</p>' if practica(e) else f'<form method="post" action="{r}simulador/{eid}/historias" style="margin-bottom:10px">{p.campo_csrf()}<button class="btn peq">Actualizar desde GitHub</button> '
                      f'<span class="mut">Lee las historias del repo y compara las nuevas o cambiadas. Puede tardar un minuto.{f" Última comparación: {ultima:%d/%m %H:%M}." if ultima else ""}</span></form>' if p.es_admin() else "")
                   + lista_hechos(hechos) + (_tabla(["Historia", "Título", "Recoge", "Nota", "Corregir"], filas_hu) if hus else '<p class="mut">Todavía no se han comparado.</p>')
                   + '<h2>Qué han descubierto</h2><p class="mut">El asterisco marca los hechos esenciales. «Mencionado sin aclarar»: recibieron la respuesta vaga y no repreguntaron.</p>'
@@ -553,6 +582,8 @@ body{{background:var(--card);padding:12px}}.m{{padding:10px 12px;border-radius:1
     def historias_actualizar(eid):
         p.solo_admin()
         e = (p.q("SELECT * FROM sim.equipos WHERE id = %s", eid) or abort(404))[0]
+        if practica(e):
+            abort(404)
         try:
             n = co.actualizar_historias(p._con(), e, cfg())
             p.auditar("historias_comparadas", f"{e['clase']} {e['codigo']}: {n['total']}")

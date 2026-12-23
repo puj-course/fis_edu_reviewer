@@ -10,7 +10,7 @@ import time
 
 from flask import abort, g, redirect, request
 
-from . import entrevista as en, paginas_caso, portal as p
+from . import entrevista as en, paginas_caso, paginas_practica, portal as p
 from .paginas_entrevista import NIVELES, _nombre_cliente, _nombre_modulo, niveles_de
 from .sitio import E, _hero, _tabla
 
@@ -73,7 +73,7 @@ def registrar(app, cfg) -> None:
             nueva = p.ejecutar("INSERT INTO sim.pruebas (caso_id, sistema, cliente, login) VALUES (%s, %s, %s, %s) RETURNING id",
                                elegido["id"], f["sistema"], f["cliente"], g.usuario["login"])[0]["id"]
             return redirect(f"pruebas/{nueva}")
-        hero = _hero("Solo para el profesor", "Pruebas del agente", "Converse con un cliente y vea qué decidió el agente en cada pregunta. No cuenta para ningún equipo.")
+        hero = _hero("Solo para el profesor", "Pruebas del agente", "Actúe como un grupo completo o converse con un cliente y vea qué decidió el agente. Nada de esto cuenta para los equipos.")
         if not elegido:
             return p.responder("Pruebas", hero + f'<div class="aviso">Primero <a href="{r}casos">cargue un caso</a>. Puede ser un borrador.</div>', "pruebas")
         caso = elegido["contenido"]
@@ -86,7 +86,7 @@ def registrar(app, cfg) -> None:
                   f'<a href="{r}pruebas/{x["id"]}">Abrir</a>']
                  for x in p.q("""SELECT x.id, x.creada::timestamp AS creada, x.sistema, x.cliente, c.version, c.contenido, (SELECT count(*) FROM sim.pruebas_turnos t WHERE t.prueba_id = x.id) AS n
                                  FROM sim.pruebas x JOIN sim.casos c ON c.id = x.caso_id ORDER BY x.id DESC LIMIT 20""")]
-        return p.responder("Pruebas", hero + nueva + (("<h2>Anteriores</h2>" + _tabla(["Cuándo", "Caso", "Sistema", "Cliente", "Preguntas", ""], filas, {4})) if filas else ""), "pruebas")
+        return p.responder("Pruebas", hero + paginas_practica.tarjeta(paginas_caso.publicado(str(cfg()["periodo"])), str(cfg()["periodo"])) + "<h2>Conversar y ver por dentro</h2>" + nueva + (("<h2>Conversaciones anteriores</h2>" + _tabla(["Cuándo", "Caso", "Sistema", "Cliente", "Preguntas", ""], filas, {4})) if filas else ""), "pruebas")
 
     def saludo(x: dict) -> str:
         return en.saludo(next(c for c in x["contenido"]["clientes"] if c["id"] == x["cliente"]), x["creada"])

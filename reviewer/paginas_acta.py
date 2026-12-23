@@ -11,7 +11,7 @@ from flask import abort, g, redirect, request
 
 from . import comprension as co, entrevista as en, paginas_caso, portal as p
 from .caso import hechos_de
-from .paginas_entrevista import _fecha, _nombre_cliente, _nombre_modulo, chip_acta, citas, formulario_hechos, leer_hechos, lista_hechos
+from .paginas_entrevista import _fecha, _nombre_cliente, _nombre_modulo, chip_acta, citas, como_grupo, formulario_hechos, leer_hechos, lista_hechos
 from .sitio import E, _hero, _kpis
 
 FILAS_LIBRES = 4
@@ -42,12 +42,13 @@ def registrar(app, cfg) -> None:
     # ------------------------------------------------------------ el equipo escribe
     @app.route("/entrevistas/<int:cid>/acta", methods=["GET", "POST"])
     def acta(cid):
-        if g.usuario["rol"] in p.PERSONAL:
-            return redirect(f"../../simulador/citas/{cid}/acta")
         c = (citas("WHERE c.id = %s", cid) or abort(404))[0]
-        if not p.q("""SELECT 1 FROM sim.integrantes i JOIN sim.equipos e ON e.id = i.equipo_id
+        actua = como_grupo(c)
+        if g.usuario["rol"] in p.PERSONAL and not actua:
+            return redirect(f"../../simulador/citas/{cid}/acta")
+        if not actua and not p.q("""SELECT 1 FROM sim.integrantes i JOIN sim.equipos e ON e.id = i.equipo_id
                       WHERE i.login = %s AND i.periodo = %s AND e.id = %s AND e.activo""", g.usuario["login"], str(cfg()["periodo"]), c["equipo_id"]):
-            abort(404)
+            p.denegar(404)
         if en.estado(c) != "realizada":
             p.avisar("El acta se escribe cuando termina la entrevista.", "bad")
             return redirect(f"../{cid}")
@@ -101,8 +102,14 @@ def registrar(app, cfg) -> None:
 
     def editor(c, regla, ultima, contenido, rev, errores, corregible, vencida, guardado):
         r, caso = p.raiz(), paginas_caso.publicado(c["periodo"])
-        hero = _hero(f'<a href="{r}entrevistas">Entrevistas</a> · <a href="{r}entrevistas/{c["id"]}">{E(_nombre_cliente(caso, c["cliente"]))}</a>', "Acta",
+        actua = como_grupo(c)
+        activo = "pruebas" if actua else "entrevistas"
+        inicio = f'<a href="{r}pruebas/grupos/{c["equipo_id"]}">Práctica · grupo {E(c["codigo"])}</a>' if actua else f'<a href="{r}entrevistas">Entrevistas</a>'
+        hero = _hero(f'{inicio} · <a href="{r}entrevistas/{c["id"]}">{E(_nombre_cliente(caso, c["cliente"]))}</a>', "Acta",
                      f'{_fecha(c["inicio"])} · {E(_nombre_modulo(caso, c["sistema"], c["modulo"]))} · {chip_acta(c, regla)}')
+        if actua:
+            hero += (f'<p class="mut">Usted actúa como el equipo. '
+                     + (f'<a href="{r}simulador/citas/{c["id"]}/acta">Ver cómo la comparó la IA</a>' if ultima and c["acta_entregada"] else "Al entregarla podrá ver cómo la compara la IA.") + "</p>")
         marco = f'<iframe title="Conversación" src="{r}entrevistas/{c["id"]}/conversacion" style="width:100%;height:70vh;border:1px solid var(--bd);border-radius:12px;background:var(--card)"></iframe>'
         if ultima and ultima["entregada"]:
             corregir = (f'<form method="post" style="margin-top:14px">{p.campo_csrf()}<button class="btn sec peq" name="accion" value="corregir">Corregir y volver a entregar</button> '
@@ -110,7 +117,7 @@ def registrar(app, cfg) -> None:
             cuerpo = (hero + paginas_caso._fallas("No se guardó.", errores) + f'<p class="mut">Versión {ultima["version"]}, entregada por {E(ultima["quien"] or "")} el {_fecha(ultima["entregada_local"])}.</p>'
                       f'<div class="card"><h3>Qué entendieron</h3><p>{_parrafo(ultima["contenido"]["resumen"])}</p></div><h2>Requisitos</h2>' + _requisitos(ultima["contenido"]) + _resto(ultima["contenido"])
                       + corregir + f'<details style="margin-top:14px"><summary>Ver la conversación</summary>{marco}</details>')
-            return p.responder("Acta", cuerpo, "entrevistas", 400 if errores else 200)
+            return p.responder("Acta", cuerpo, activo, 400 if errores else 200)
         filas = contenido["requisitos"] + [{"tipo": "funcional", "texto": "", "sustento": ""}] * min(FILAS_LIBRES, co.MAX_REQUISITOS - len(contenido["requisitos"]))
         bloques = "".join(f"""<div class="card" style="margin-bottom:10px"><div><label for="t{n}">Requisito {n}</label><select id="t{n}" name="tipo">{"".join(
             f'<option value="{k}"{" selected" if k == x["tipo"] else ""}>{t}</option>' for k, t in co.TIPOS.items())}</select></div>
@@ -127,7 +134,7 @@ def registrar(app, cfg) -> None:
 <div><button class="btn sec" name="accion" value="guardar">Guardar borrador</button> <button class="btn" name="accion" value="entregar">Entregar</button></div>
 <p class="mut" style="font-size:13px">Plazo: {_fecha(co.limite(c, regla))}. La lee el profesor, y una IA la compara con la entrevista. No escriban datos personales reales.</p></form>"""
         cuerpo = hero + aviso + paginas_caso._fallas("Falta esto para entregar. Lo escrito quedó guardado como borrador." if guardado else "No se guardó.", errores)
-        return p.responder("Acta", cuerpo + f'<div class="g2"><div>{formulario}</div><div><h3>La conversación</h3>{marco}</div></div>', "entrevistas", 400 if errores else 200)
+        return p.responder("Acta", cuerpo + f'<div class="g2"><div>{formulario}</div><div><h3>La conversación</h3>{marco}</div></div>', activo, 400 if errores else 200)
 
     # ------------------------------------------------------------ el personal revisa
     def elegida(cid: int) -> tuple[dict, list[dict], dict | None]:

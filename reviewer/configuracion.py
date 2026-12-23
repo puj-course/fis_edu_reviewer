@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS portal.usuarios (
     activo boolean NOT NULL DEFAULT true, creado timestamptz NOT NULL DEFAULT now(), ultimo_ingreso timestamptz,
     version int NOT NULL DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS portal.captchas_usados (pase text PRIMARY KEY, usado timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS portal.auditoria (
     id bigserial PRIMARY KEY, fecha timestamptz NOT NULL DEFAULT now(), usuario text, evento text NOT NULL,
     detalle text, origen text

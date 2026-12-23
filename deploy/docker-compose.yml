@@ -143,6 +143,13 @@ services:
       SITIO_SECRETO: ${SITIO_SECRETO:?ejecute deploy/instalar.sh}
       SITIO_SESION_HORAS: ${SITIO_SESION_HORAS:-12}
       SITIO_HTTPS: ${SITIO_HTTPS:-0}
+      SITIO_CAPTCHA: ${SITIO_CAPTCHA:-1}
+    # Lo único expuesto a internet corre sin privilegios y sin poder escribir en su propio sistema de archivos.
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       postgres:
         condition: service_healthy

@@ -297,12 +297,21 @@ Para la próxima cohorte quedan listos, sin activar:
   ignorado por git). El token de GitHub y la clave de DeepSeek viven solo ahí.
 - PostgreSQL, MongoDB y (en instalaciones nuevas) Metabase escuchan solo en `127.0.0.1` del servidor;
   únicamente nginx se publica, pensado para quedar detrás de un proxy reverso HTTPS.
-- El portal exige sesión en todas las páginas y en `/metabase/`; contraseñas con PBKDF2, CSRF en los
-  formularios, límite de intentos por usuario y por dirección, y auditoría de cada acción.
+- El portal exige sesión en todas las páginas y en `/metabase/`; contraseñas con PBKDF2 (600.000 iteraciones), CSRF en los
+  formularios, límite de intentos por usuario y por dirección, y auditoría de cada acción, también de los accesos
+  denegados a estudiantes.
+- El ingreso pide un captcha de imagen generado en el propio portal (`reviewer/captcha.py`), sin servicios externos.
+  Cada imagen sirve una vez y vence a los 10 minutos.
+- El contenedor del portal corre sin root, sin capacidades y con el sistema de archivos de solo lectura.
 - Las pre-notas no se imprimen en los registros ni se suben a este repositorio, que es público.
 - A DeepSeek se le envían alias en lugar de usuarios, nombres y correos de los estudiantes.
 - El contenido de los repos se trata como dato: si alguien escribe instrucciones dirigidas al
-  revisor, se reporta como señal y no se obedece.
+  revisor, se reporta como señal y no se obedece. Los enlaces simbólicos de los repos no se siguen.
+- Los clientes simulados reciben solo los hechos que la pregunta desbloqueó: lo demás no está en su contexto y no se
+  puede sacar con trucos. Las órdenes dirigidas al agente no desbloquean nada y quedan marcadas para el profesor. Si una
+  respuesta recita instrucciones o identificadores, se reemplaza.
+- `tests/test_seguridad.py` cubre estas reglas y recorre todas las rutas: una página nueva sin protección hace fallar
+  la prueba. La guía es OWASP Top 10 y OWASP Top 10 para aplicaciones con LLM.
 
 ## Operación
 

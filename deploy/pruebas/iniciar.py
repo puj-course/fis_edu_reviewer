@@ -27,7 +27,7 @@ CLAVE = secrets.token_urlsafe(9)
 os.environ.update(SITIO_USUARIO="profe", SITIO_PASSWORD=CLAVE, SITIO_SECRETO=secrets.token_hex(16))
 os.environ.setdefault("TZ", "America/Bogota")
 
-from reviewer import comprension, entrevista, portal
+from reviewer import captcha, comprension, entrevista, portal
 
 CON_IA = bool(os.environ.get("DEEPSEEK_API_KEY"))
 if not CON_IA:
@@ -60,8 +60,8 @@ def sembrar(app) -> None:
         assert r.status_code < 400, (ruta, r.status_code)
         return r
 
-    nav.get("/ingresar")
-    enviar("/ingresar", usuario="profe", clave=CLAVE)
+    pase = re.search(r'name="pase" value="([^"]+)"', nav.get("/ingresar").text)[1]
+    enviar("/ingresar", usuario="profe", clave=CLAVE, pase=pase, captcha=captcha.respuesta(pase))
     origen = Path("salida/caso_electoral.yaml")
     datos = (origen if origen.exists() else Path("config/caso_ejemplo.yaml")).read_bytes()
     enviar("/casos", archivo=(io.BytesIO(datos), "caso.yaml"))

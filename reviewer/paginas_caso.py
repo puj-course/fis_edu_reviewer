@@ -19,7 +19,7 @@ ESTADOS = {"borrador": ("warn", "borrador"), "publicado": ("ok", "publicado"), "
 
 def publicado(periodo: str) -> dict | None:
     """Contenido del caso que usan los equipos de un período."""
-    filas = p.q("SELECT contenido FROM sim.casos WHERE periodo = %s AND estado = 'publicado'", periodo)
+    filas = p.q("SELECT contenido FROM sim.casos WHERE periodo = %s AND estado = 'publicado'", periodo.removesuffix(k.PRACTICA))
     return filas[0]["contenido"] if filas else None
 
 

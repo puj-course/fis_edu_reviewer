@@ -26,10 +26,10 @@ import yaml
 from flask import Flask, Response, abort, g, redirect, request, session
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from . import configuracion, marca, sitio
+from . import captcha, configuracion, marca, sitio
 from .sitio import E, _hero, _kpis, _tabla, pagina
 
-ITERACIONES = 310_000
+ITERACIONES = 600_000  # lo que recomienda OWASP para PBKDF2-HMAC-SHA256
 MAX_FALLOS, VENTANA_MIN = 5, 5
 PERSONAL = ("admin", "colega")
 # Lo único que puede abrir un estudiante. Toda página nueva queda cerrada para ese rol mientras no se agregue aquí.
@@ -67,7 +67,7 @@ def verificar_clave(clave: str, guardado: str) -> bool:
         return False
 
 
-_HASH_FALSO = hash_clave("x", 1000)
+_HASH_FALSO = hash_clave("x")  # mismo costo que una cuenta real: el tiempo no delata qué usuarios existen
 
 
 # ---------------------------------------------------------------- base de datos
@@ -146,6 +146,12 @@ def csrf() -> str:
     if "csrf" not in session:
         session["csrf"] = secrets.token_urlsafe(24)
     return session["csrf"]
+
+
+def csrf_valido() -> bool:
+    """El token del formulario coincide con el de la sesión. Sin sesión no hay token: vacío contra vacío no vale."""
+    guardado = session.get("csrf", "")
+    return bool(guardado) and hmac.compare_digest(request.form.get("csrf", "").encode(), guardado.encode())
 
 
 def campo_csrf() -> str:
@@ -248,12 +254,35 @@ button:hover{{background:var(--jav-azul-osc)}}
 {mensaje}<input type="hidden" name="csrf" value="{csrf}"><label for="u">Usuario</label>
 <input id="u" name="usuario" autocomplete="username" required autofocus value="{usuario}">
 <label for="c">Contraseña</label><input id="c" name="clave" type="password" autocomplete="current-password" required>
-<button type="submit">Ingresar</button></form></section></body></html>"""
+{captcha}<button type="submit">Ingresar</button></form></section></body></html>"""
+
+
+def _campo_captcha() -> str:
+    if not captcha.activo():
+        return ""
+    pase = captcha.nuevo()
+    return (f'<label for="k">Escriba las letras de la imagen</label><img src="{captcha.imagen(pase)}" width="230" height="76" alt="Imagen de verificación con {captcha.LARGO} letras o números" '
+            'style="display:block;border:1px solid var(--bd);border-radius:10px;margin-bottom:8px;max-width:100%">'
+            f'<input type="hidden" name="pase" value="{pase}"><input id="k" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="10" required>'
+            '<p style="font-size:13px;margin:6px 0 0"><a href="">Ver otra imagen</a></p>')
+
+
+def gastar_captcha(pase: str) -> bool:
+    q("DELETE FROM portal.captchas_usados WHERE usado < now() - interval '1 hour'")
+    return bool(ejecutar("INSERT INTO portal.captchas_usados (pase) VALUES (%s) ON CONFLICT DO NOTHING RETURNING pase", pase))
+
+
+def denegar(codigo: int) -> None:
+    """Rechaza la petición y la deja en la auditoría, con un tope para que nadie la llene."""
+    login = g.usuario["login"]
+    if q("SELECT count(*) AS n FROM portal.auditoria WHERE usuario = %s AND evento = 'acceso_denegado' AND fecha > now() - interval '10 minutes'", login)[0]["n"] < 20:
+        auditar("acceso_denegado", f"{request.method} {request.path}"[:300])
+    abort(codigo)
 
 
 def pagina_ingreso(mensaje: str = "", tipo: str = "error", usuario: str = "") -> str:
     aviso = f'<div class="{tipo}" role="alert">{html.escape(mensaje)}</div>' if mensaje else ""
-    return INGRESO.format(tokens=marca.TOKENS, escudo=marca.escudo(52), universidad=marca.UNIVERSIDAD, curso=marca.CURSO,
+    return INGRESO.format(tokens=marca.TOKENS, escudo=marca.escudo(52), universidad=marca.UNIVERSIDAD, curso=marca.CURSO, captcha=_campo_captcha(),
                           producto=marca.PRODUCTO, facultad=marca.FACULTAD, mensaje=aviso, usuario=html.escape(usuario), csrf=csrf())
 
 
@@ -282,6 +311,8 @@ def crear_app() -> Flask:
     @app.before_request
     def proteger():
         g.usuario = None
+        if any("\x00" in v for datos in (request.args, request.form) for vs in datos.listvalues() for v in vs) or "\x00" in request.path:
+            abort(400)  # PostgreSQL no admite ese carácter
         if session.get("login"):
             filas = q("SELECT login, nombre, rol, activo, version FROM portal.usuarios WHERE login = %s", session["login"])
             if filas and filas[0]["activo"] and filas[0]["version"] == session.get("version"):
@@ -297,8 +328,8 @@ def crear_app() -> Flask:
             if request.endpoint == "panorama":
                 return redirect("mi-equipo")
             if request.endpoint is not None and request.endpoint not in PAGINAS_ESTUDIANTE:
-                abort(403)
-        if request.method == "POST" and not hmac.compare_digest(request.form.get("csrf", ""), session.get("csrf", "")):
+                denegar(403)
+        if request.method == "POST" and not csrf_valido():
             abort(400)
         return None
 
@@ -311,6 +342,11 @@ def crear_app() -> Flask:
         resp.headers["Referrer-Policy"] = "no-referrer"
         resp.headers["X-Robots-Tag"] = "noindex, nofollow"
         resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+        resp.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        resp.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+        if app.config["SESSION_COOKIE_SECURE"]:
+            resp.headers["Strict-Transport-Security"] = "max-age=31536000"
         return resp
 
     @app.errorhandler(403)
@@ -342,7 +378,7 @@ def crear_app() -> Flask:
             return redirect(siguiente or "./")
         if request.method == "GET":
             return Response(pagina_ingreso())
-        if not hmac.compare_digest(request.form.get("csrf", ""), session.get("csrf", "")):
+        if not csrf_valido():
             return Response(pagina_ingreso("La sesión del formulario expiró. Intente de nuevo."), 400)
         login = request.form.get("usuario", "").strip()[:64]
         clave = request.form.get("clave", "")[:256]
@@ -351,16 +387,19 @@ def crear_app() -> Flask:
                       login, request.remote_addr, VENTANA_MIN)[0]
         if recientes["u"] >= MAX_FALLOS or recientes["ip"] >= MAX_FALLOS * 10:
             return Response(pagina_ingreso("Demasiados intentos fallidos. Espere unos minutos.", usuario=login), 429)
+        if captcha.activo() and not captcha.correcto(request.form.get("pase", ""), request.form.get("captcha", ""), gastar_captcha):
+            return Response(pagina_ingreso("Las letras de la imagen no coinciden o la imagen venció. Escriba las nuevas.", usuario=login), 400)
         filas = q("SELECT login, clave, activo, version FROM portal.usuarios WHERE login = %s", login)
-        ok = bool(filas) and filas[0]["activo"] and verificar_clave(clave, filas[0]["clave"])
-        if not filas:
-            verificar_clave(clave, _HASH_FALSO)
+        # La contraseña se comprueba siempre, exista o no la cuenta y esté o no activa.
+        ok = verificar_clave(clave, filas[0]["clave"] if filas else _HASH_FALSO) and bool(filas) and filas[0]["activo"]
         if not ok:
             auditar("ingreso_fallido", "", login)
             return Response(pagina_ingreso("Usuario o contraseña incorrectos.", usuario=login), 401)
         session.clear()
         session.permanent = True
         session.update(login=login, version=filas[0]["version"], csrf=secrets.token_urlsafe(24))
+        if int(filas[0]["clave"].split("$")[1]) < ITERACIONES:
+            ejecutar("UPDATE portal.usuarios SET clave = %s WHERE login = %s", hash_clave(clave), login)  # se refuerza al entrar
         ejecutar("UPDATE portal.usuarios SET ultimo_ingreso = now() WHERE login = %s", login)
         auditar("ingreso", "", login)
         return redirect(siguiente or "./")
@@ -774,7 +813,7 @@ def crear_app() -> Flask:
                   + f'<div class="card">{form}</div>'
                   + f"<h2>Usuarios</h2><p class='mut'>Profesores y monitores. Las cuentas de estudiantes se crean en <a href='{r}grupos'>Grupos</a>.</p>" + _tabla(["Usuario", "Nombre", "Rol", "Estado", "Último ingreso", ""], filas_u)
                   + f'<div class="card" style="margin-top:12px"><h3>Nuevo usuario</h3>{nuevo}</div>'
-                  + "<h2>Auditoría</h2><p class='mut'>Ingresos, solicitudes de revisión y cambios de configuración.</p>"
+                  + "<h2>Auditoría</h2><p class='mut'>Ingresos, intentos fallidos, accesos denegados, solicitudes de revisión y cambios de configuración.</p>"
                   + _tabla(["Fecha", "Usuario", "Evento", "Detalle", "Origen"],
                            [[f"{a['fecha']:%d/%m %H:%M}", E(a["usuario"] or ""), E(a["evento"]), E(a["detalle"] or ""), E(a["origen"] or "")] for a in audit]))
         return responder("Administración", cuerpo, "admin")
@@ -880,13 +919,14 @@ def crear_app() -> Flask:
         avisar(f"Nueva contraseña para <b>{E(login)}</b>: <code>{E(clave)}</code> — no se volverá a mostrar.")
         return redirect(raiz() + (destino_seguro(request.form.get("volver", "")) or "admin"))
 
-    from . import grupos, paginas_acta, paginas_caso, paginas_entrevista, paginas_pruebas
+    from . import grupos, paginas_acta, paginas_caso, paginas_entrevista, paginas_practica, paginas_pruebas
 
     grupos.registrar(app, cfg, cfg_vista)
     paginas_caso.registrar(app, cfg)
     paginas_entrevista.registrar(app, cfg, cfg_vista)
     paginas_acta.registrar(app, cfg)
     paginas_pruebas.registrar(app, cfg)
+    paginas_practica.registrar(app, cfg)
 
     return app
 
