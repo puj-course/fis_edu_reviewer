@@ -507,7 +507,7 @@ body{{background:var(--card);padding:12px}}.m{{padding:10px 12px;border-radius:1
         if errores:
             p.avisar("No se guardó: " + E(" ".join(errores)), "bad")
         else:
-            configuracion.guardar(p._con(), "curso", c, g.usuario["login"])
+            configuracion.guardar_curso(p._con(), c, g.usuario["login"])
             p.auditar("cambio_config", "reglas de las entrevistas")
             p.avisar("Reglas guardadas.")
         return redirect("../simulador")

@@ -17,10 +17,10 @@ RE_GENERADO = re.compile(
     re.I,
 )
 RE_CODIGO = re.compile(r"\.(java|py|js|jsx|ts|tsx|dart|kt|cs|go|php|rb|cpp|c|h|sql|html|css|scss|vue|fxml|xml)$", re.I)
-TIPOS_INDIRECTOS = {"codigo_en_bloque"}
+TIPOS_INDIRECTOS = {"codigo_en_bloque", "archivos_en_bloque"}
 
 
-def refinar(gh, repo: str, evidencias: list[dict], umbral: int = 400, tope: int = 40) -> list[dict]:
+def refinar(gh, repo: str, evidencias: list[dict], umbral: int = 400, tope: int = 40, min_archivos: int = 25) -> list[dict]:
     if gh is None or not gh.token:
         return evidencias
     cache: dict[str, dict | None] = {}
@@ -40,6 +40,11 @@ def refinar(gh, repo: str, evidencias: list[dict], umbral: int = 400, tope: int 
             archivos = [f for f in info.get("files", []) if not RE_GENERADO.search(f["filename"])]
             codigo = sum(f.get("additions", 0) for f in archivos if RE_CODIGO.search(f["filename"]))
             docs = sum(f.get("additions", 0) for f in archivos if not RE_CODIGO.search(f["filename"]))
+            if e["tipo"] == "archivos_en_bloque":
+                if len(archivos) >= min_archivos:
+                    quedan.append(sha)
+                    detalle_commits.append(f"{sha}: {len(archivos)} archivos escritos (+{codigo + docs} líneas)")
+                continue
             if codigo + docs >= umbral:
                 quedan.append(sha)
                 principales = sorted(archivos, key=lambda f: -f.get("additions", 0))[:3]
@@ -47,8 +52,9 @@ def refinar(gh, repo: str, evidencias: list[dict], umbral: int = 400, tope: int 
                     f"{sha}: +{codigo} de código, +{docs} de documentación/config ("
                     + ", ".join(f"{f['filename'].split('/')[-1]} +{f.get('additions', 0)}" for f in principales) + ")")
         if quedan:
+            que = f"{min_archivos}+ archivos" if e["tipo"] == "archivos_en_bloque" else f"{umbral}+ líneas"
             e = dict(e, refs=quedan,
-                     detalle=f"{len(quedan)} commit(s) con {umbral}+ líneas escritas (sin contar archivos generados): "
+                     detalle=f"{len(quedan)} commit(s) con {que} escritos de una vez (sin contar archivos generados): "
                              + "; ".join(detalle_commits[:4]))
             salida.append(e)
     return salida

@@ -5,3 +5,4 @@ pymongo>=4.6
 Flask>=3.0
 gunicorn>=22.0
 Pillow>=10.1
+reportlab>=4.0

@@ -1,0 +1,48 @@
+# Rúbrica de ejemplo, Bases de Datos · Entrega 3 (consultas y lógica en la base). El profesor la ajusta en el portal.
+entrega: entrega3
+nombre: Consultas y lógica en la base de datos
+evaluacion:
+  desde: corte_anterior
+  rutas: [db, sql, database, src]
+  que_se_evalua:
+    - Consultas con JOIN, agregaciones y subconsultas que responden las preguntas del negocio
+    - Vistas, procedimientos almacenados, funciones y triggers
+    - Integración con la aplicación (acceso a datos desde el código)
+criterios:
+  - id: consultas
+    nombre: Consultas SQL
+    peso: 0.35
+    tipo: asistido
+    checks: [consultas_sql]
+    conceptos: [JOIN, GROUP BY, Subconsultas]
+    niveles:
+      - {nombre: Excelente, rango: [4.0, 5.0], descripcion: "Consultas variadas y correctas (JOIN, agregación, subconsultas) que responden las preguntas planteadas."}
+      - {nombre: Regular, rango: [3.0, 3.9], descripcion: "Consultas básicas o que no cubren las preguntas."}
+      - {nombre: Deficiente, rango: [1.0, 2.9], descripcion: "Sin consultas o incorrectas."}
+  - id: logica_bd
+    nombre: Vistas, procedimientos y triggers
+    peso: 0.25
+    tipo: auto
+    checks: [consultas_sql, scripts_sql]
+    conceptos: [Vistas, Procedimientos almacenados, Triggers]
+    niveles:
+      - {nombre: Excelente, rango: [4.0, 5.0], descripcion: "Usan vistas, procedimientos o funciones y triggers con propósito claro."}
+      - {nombre: Deficiente, rango: [1.0, 3.9], descripcion: "No hay lógica en la base de datos."}
+  - id: integracion
+    nombre: Integración con la aplicación
+    peso: 0.20
+    tipo: humano
+    checks: [codigo_fuente]
+    conceptos: [Acceso a datos]
+    niveles:
+      - {nombre: Excelente, rango: [4.0, 5.0], descripcion: "La aplicación usa la base real con consultas parametrizadas."}
+      - {nombre: Deficiente, rango: [1.0, 3.9], descripcion: "Integración simulada o inexistente."}
+  - id: aporte_trazabilidad
+    nombre: Aporte individual y trazabilidad
+    peso: 0.20
+    tipo: auto
+    checks: [trazabilidad, equilibrio]
+    conceptos: [Trazabilidad, Trabajo en equipo]
+    niveles:
+      - {nombre: Excelente, rango: [4.0, 5.0], descripcion: "Todos los integrantes aportan de forma regular y el trabajo se liga a issues."}
+      - {nombre: Deficiente, rango: [1.0, 3.9], descripcion: "Aporte concentrado en pocas personas o sin trazabilidad."}

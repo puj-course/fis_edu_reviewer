@@ -95,7 +95,7 @@ def test_la_configuracion_guardada_no_se_pisa(app):
     assert profe.post("/admin/curso", curso="Curso editado", org="puj-course").status_code == 302
     for ruta in ("/", "/admin", "/rubricas"):
         assert profe.get(ruta).status_code == 200
-    assert sql("SELECT valor->>'curso' FROM portal.config WHERE clave = 'curso'") == [("Curso editado",)]
+    assert sql("SELECT valor->>'curso' FROM portal.config WHERE clave = 'curso:fis'") == [("Curso editado",)]
 
 
 @con_base
@@ -131,7 +131,7 @@ def test_estudiante_solo_ve_lo_suyo(app):
     assert profe.get("/_sesion").status_code == 204
     assert Navegador(app).get("/_sesion").status_code == 401
     # Todas las rutas del portal, presentes y futuras, salvo las permitidas.
-    libres = portal.PAGINAS_ESTUDIANTE | {"ingresar", "salud", "sesion", "panorama"}
+    libres = portal.PAGINAS_ESTUDIANTE | {"ingresar", "salud", "sesion", "favicon", "panorama"}
     probadas = 0
     for regla in app.url_map.iter_rules():
         if regla.endpoint in libres:

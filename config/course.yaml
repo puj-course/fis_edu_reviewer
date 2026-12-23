@@ -1,5 +1,8 @@
-# Configuración inicial del curso. Con base de datos solo se usa la primera vez: después se
+# Configuración inicial de la asignatura FIS. Con base de datos solo se usa la primera vez: después se
 # administra en el portal (Administración, y Grupos → Abrir un período nuevo).
+# Cada archivo config/*.yaml con `id` es una asignatura (ver config/bd.yaml).
+id: fis
+sigla: FIS
 org: puj-course
 curso: Fundamentos de Ingeniería de Software
 periodo: "2630"

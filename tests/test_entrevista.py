@@ -373,4 +373,4 @@ def test_reglas_y_semanas_desde_el_portal(curso):
     assert "No hay horas" in ana.get("/entrevistas/reservar/C1").text
     # Cada período define su propia fecha de inicio.
     profe.post("/periodos/nuevo", periodo="2710", prefijo="FIS_2710_", confirmar="1", fecha_entrega1="2027-03-05", fecha_entrega2="2027-04-16", fecha_entrega3="2027-05-21")
-    assert sql("SELECT valor->'simulador'->>'inicio', valor->'simulador'->>'citas_por_semana' FROM portal.config WHERE clave = 'curso'") == [("", "1")]
+    assert sql("SELECT valor->'simulador'->>'inicio', valor->'simulador'->>'citas_por_semana' FROM portal.config WHERE clave = 'curso:fis'") == [("", "1")]

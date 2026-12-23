@@ -85,10 +85,17 @@ class Contexto:
         self._por_nombre = {k["login"].lower(): k["login"] for k in ev["commits"] if k.get("login")}
         self._por_nombre.update({(k["nombre"] or "").lower(): k["login"] for k in ev["commits"] if k.get("login") and k.get("nombre")})
         bitacora = cfg.get("etiqueta_bitacora", "fis-reviewer")
-        self.issues = [i for i in ev["issues"] if bitacora not in i["labels"]]
-        self.commits = [c for c in ev["commits"] if c["padres"] <= 1 and self.quien(c) is not None]
-        self.prs = ev["prs"]
+        # Ventana de evaluación (sección `evaluacion` de la rúbrica): la actividad cuenta desde `desde`;
+        # los archivos se miran siempre en la fecha de corte.
+        self.desde = ev.get("desde")
+        en_ventana = lambda f: not self.desde or bool(f) and str(f)[:10] >= self.desde
+        self.issues = [i for i in ev["issues"] if bitacora not in i["labels"]
+                       and (en_ventana(i.get("creada")) or en_ventana(i.get("cerrada")) or i.get("estado") == "open")]
+        self.commits = [c for c in ev["commits"] if c["padres"] <= 1 and self.quien(c) is not None and en_ventana(c.get("fecha"))]
+        self.prs = [p for p in ev["prs"] if en_ventana(p.get("creado")) or en_ventana(p.get("fusionado"))]
         self.paths = ev["paths"]
+        rutas = [r.strip("/").lower() for r in ev.get("rutas") or [] if r.strip("/")]
+        self.paths_alcance = [p for p in self.paths if not rutas or any(("/" + p.lower()).find("/" + r + "/") >= 0 for r in rutas)]
         self.paths_norm = [norm(p) for p in self.paths]
         self.proyecto = (ev.get("proyecto") or {}).get("items")
         self.hus = [i for i in self.issues if self.es_hu(i)]
@@ -369,9 +376,9 @@ def aporte_historias(c: Contexto):
 
 
 def codigo_fuente(c: Contexto):
-    codigo = [p for p in c.paths if any(p.lower().endswith(e) for e in EXT_CODIGO) and "node_modules/" not in p]
+    codigo = [p for p in c.paths_alcance if any(p.lower().endswith(e) for e in EXT_CODIGO) and "node_modules/" not in p]
     pruebas = [p for p in codigo if re.search(r"(^|/)(tests?|__tests__|spec)/|test[^/]*$|\.spec\.", p, re.I)]
-    datos = [p for p in c.paths if re.search(r"\.sql$|(dao|repository|repositorio|migration|jdbc|entity|model)", p, re.I)]
+    datos = [p for p in c.paths_alcance if re.search(r"\.sql$|(dao|repository|repositorio|migration|jdbc|entity|model)", p, re.I)]
     inds = [
         ind(f"{len(codigo)} archivos de código fuente ({len(pruebas)} de pruebas)"),
         ind(f"{len(datos)} archivos relacionados con persistencia (SQL, DAO, repositorios, modelos)"),
@@ -668,6 +675,102 @@ def postmortem(c: Contexto):
     return _res("postmortem", "Postmortem", inds, textos=[(docs[0], texto[:6000])])
 
 
+# ====================================================================== Bases de Datos
+
+RE_SQL_DOC = re.compile(r"\.(sql|ddl|dml|psql|pgsql)$", re.I)
+
+
+def _sql(c: Contexto) -> dict[str, str]:
+    """Scripts SQL dentro del alcance de la rúbrica, con su texto si se descargó."""
+    if not hasattr(c, "_sql_cache"):
+        alcance = set(c.paths_alcance)
+        c._sql_cache = {p: c.ev["archivos"].get(p, "") for p in c.paths if RE_SQL_DOC.search(p) and p in alcance}
+    return c._sql_cache
+
+
+def _sin_comentarios(sql: str) -> str:
+    return re.sub(r"--[^\n]*|/\*.*?\*/", " ", sql, flags=re.S)
+
+
+def modelo_datos(c: Contexto):
+    """Modelo entidad-relación, modelo relacional, diccionario de datos y normalización."""
+    imagenes = [p for p in c.paths if re.search(r"\.(png|jpe?g|svg|pdf|drawio|puml|plantuml|mmd|dbml|mwb|erd|vpp)$", p, re.I)]
+    nombres = lambda patron: [p for p in imagenes if re.search(patron, norm(p.split("/")[-1]))]
+    er = nombres(r"(^|[^a-z])(er|mer|erd|eer)([^a-z]|$)|entidad|entity|conceptual") + c.buscar_docs(r"entidad.?relacion|\bmer\b|cardinalidad")
+    rel = nombres(r"relacional|logico|logical|esquema|schema|tablas") + c.buscar_docs(r"modelo (relacional|logico)|llave (primaria|foranea)|clave (primaria|foranea)")
+    dic = c.buscar_docs(r"diccionario de datos|data dictionary")
+    nor = c.buscar_docs(r"normaliz|\b[123]fn\b|forma normal|\bbcnf\b")
+    inds = [
+        ind("Modelo entidad-relación: " + (", ".join(f"`{x}`" for x in er[:2]) or "no encontrado"), bool(er)),
+        ind("Modelo relacional: " + (", ".join(f"`{x}`" for x in rel[:2]) or "no encontrado"), bool(rel)),
+        ind("Diccionario de datos: " + (", ".join(f"`{x}`" for x in dic[:2]) or "no encontrado"), bool(dic)),
+        ind("Normalización documentada: " + (", ".join(f"`{x}`" for x in nor[:2]) or "no encontrada"), bool(nor)),
+    ]
+    hallados = sum(bool(x) for x in (er, rel, dic, nor))
+    textos = [(k, c.docs_md[k][:2500]) for k in dict.fromkeys(er + rel + dic + nor) if k in c.docs_md][:4]
+    nivel = {4: "Excelente", 3: "Bueno", 2: "Regular"}.get(hallados, "Deficiente")
+    return _res("modelo_datos", "Modelo de datos", inds, razon=hallados / 4, nivel=nivel, textos=textos)
+
+
+def scripts_sql(c: Contexto):
+    """DDL del esquema: tablas, llaves, restricciones, índices y datos de prueba."""
+    scripts = _sql(c)
+    texto = _sin_comentarios("\n".join(scripts.values())).lower()
+    cuenta = lambda patron: len(re.findall(patron, texto))
+    tablas = cuenta(r"\bcreate\s+table\b")
+    pk, fk = cuenta(r"\bprimary\s+key\b"), cuenta(r"\bforeign\s+key\b|\breferences\b")
+    restr = cuenta(r"\bnot\s+null\b|\bunique\b|\bcheck\s*\(|\bdefault\b")
+    indices = cuenta(r"\bcreate\s+(unique\s+)?index\b")
+    inserts = cuenta(r"\binsert\s+into\b")
+    leidos = sum(1 for v in scripts.values() if v)
+    inds = [
+        ind(f"{len(scripts)} script(s) SQL en el alcance ({leidos} leídos): " + (", ".join(f"`{p}`" for p in list(scripts)[:4]) or "—"), bool(scripts)),
+        ind(f"{tablas} tabla(s) creadas con CREATE TABLE", tablas >= 3),
+        ind(f"{pk} llave(s) primaria(s) y {fk} foránea(s)", pk >= max(1, tablas // 2) and fk >= 1),
+        ind(f"{restr} restricción(es) NOT NULL, UNIQUE, CHECK o DEFAULT", restr >= tablas),
+        ind(f"{indices} índice(s) creados", indices >= 1),
+        ind(f"{inserts} sentencia(s) INSERT de datos de prueba", inserts >= 5),
+    ]
+    medibles = [i["ok"] for i in inds]
+    razon = sum(medibles) / len(medibles)
+    nivel = "Excelente" if razon >= 0.85 else "Bueno" if razon >= 0.65 else "Regular" if razon >= 0.35 else "Deficiente"
+    textos = [(p, v[:3000]) for p, v in list(scripts.items())[:3] if v]
+    return _res("scripts_sql", "Scripts SQL del esquema", inds, razon=razon, nivel=nivel, textos=textos)
+
+
+def consultas_sql(c: Contexto):
+    """Consultas y lógica en la base: JOIN, agregaciones, subconsultas, vistas, procedimientos y triggers."""
+    texto = _sin_comentarios("\n".join(_sql(c).values()) + "\n" + "\n".join(
+        b for v in c.docs_md.values() for b in re.findall(r"```sql(.*?)```", v, re.S | re.I))).lower()
+    cuenta = lambda patron: len(re.findall(patron, texto))
+    medidas = [
+        ("consultas SELECT", cuenta(r"\bselect\b"), 5),
+        ("consultas con JOIN", cuenta(r"\bjoin\b"), 3),
+        ("agregaciones (GROUP BY)", cuenta(r"\bgroup\s+by\b"), 2),
+        ("subconsultas", cuenta(r"\(\s*select\b"), 1),
+        ("vistas (CREATE VIEW)", cuenta(r"\bcreate\s+(or\s+replace\s+)?(materialized\s+)?view\b"), 1),
+        ("procedimientos o funciones", cuenta(r"\bcreate\s+(or\s+replace\s+)?(procedure|function)\b"), 1),
+        ("triggers", cuenta(r"\bcreate\s+(or\s+replace\s+)?trigger\b"), 1),
+    ]
+    inds = [ind(f"{n} {nombre}", n >= minimo) for nombre, n, minimo in medidas]
+    return _res("consultas_sql", "Consultas y lógica en la base", inds)
+
+
+def migraciones(c: Contexto):
+    """Versionamiento del esquema: migraciones (Flyway, Liquibase, Alembic…) o scripts numerados."""
+    versionados = [p for p in c.paths if re.search(r"(^|/)(migrations?|migraciones|flyway|liquibase|alembic|changelog)/", p, re.I)
+                   or re.search(r"(^|/)(v\d+(\.\d+)*__|\d{2,}[_-])[^/]*\.(sql|py|xml|ya?ml)$", p, re.I)]
+    herramienta = [h for h, patron in (("Flyway", r"flyway|v\d+__"), ("Liquibase", r"liquibase|changelog"), ("Alembic", r"alembic"),
+                                       ("Prisma", r"prisma/migrations"), ("Django", r"/migrations/\d+_"))
+                   if any(re.search(patron, p, re.I) for p in versionados)]
+    sql_commits = sum(1 for k in c.commits if re.search(r"\b(sql|ddl|schema|esquema|tabla|migra)", norm(k["mensaje"])))
+    inds = [
+        ind(f"{len(versionados)} script(s) de esquema versionados" + (f" ({', '.join(herramienta)})" if herramienta else ""), len(versionados) >= 2),
+        ind(f"{sql_commits} commit(s) que hablan del esquema o de las tablas", sql_commits >= 3),
+    ]
+    return _res("migraciones", "Versionamiento del esquema", inds)
+
+
 # ====================================================================== aporte individual y señales
 
 def aporte_individual(c: Contexto) -> list[dict]:
@@ -864,7 +967,96 @@ def evidencias_ia(c: Contexto) -> list[dict]:
             agregar(m, "indirecta", "codigo_en_bloque",
                     f"{len(marcados)} commit(s) con bloques grandes de código ({grande * 3}+ líneas de una vez, "
                     "o 500+ líneas a menos de 15 minutos del commit anterior).", [k["sha"][:7] for k in marcados])
+        # 8. Subida masiva de archivos: decenas de archivos en un solo commit (ia.refinar descarta los generados)
+        masivos = [k for k in mios if (k.get("archivos") or 0) >= ARCHIVOS_EN_BLOQUE]
+        if masivos:
+            masivos.sort(key=lambda k: -(k.get("archivos") or 0))
+            agregar(m, "indirecta", "archivos_en_bloque",
+                    f"{len(masivos)} commit(s) que suben {ARCHIVOS_EN_BLOQUE}+ archivos de una vez.", [k["sha"][:7] for k in masivos])
+        # 9. Estilo de los mensajes de commit: cuerpos largos con viñetas o con rasgos típicos de texto generado
+        estilo = [k for k in mios if estilo_mensaje(k["mensaje"] or "")]
+        if len(estilo) >= 3 and len(estilo) / len(mios) >= 0.25:
+            agregar(m, "indirecta", "estilo_mensajes_commit",
+                    f"{len(estilo)}/{len(mios)} mensajes de commit con estilo de texto generado "
+                    "(cuerpos largos con viñetas, etiquetas en negrita, emojis o frases de plantilla).", [k["sha"][:7] for k in estilo])
+
+    # 10. Estilo de las descripciones de PR e historias de usuario, por autor
+    from .agil import senales_ia
+
+    textos = defaultdict(list)
+    for p in c.prs:
+        if c.es_estudiante(p.get("autor")):
+            textos[p["autor"]].append((f"#{p['numero']}", p.get("cuerpo") or ""))
+    for i in c.issues:
+        if c.es_estudiante(i.get("autor")):
+            textos[i["autor"]].append((f"#{i['numero']}", i.get("cuerpo") or ""))
+    for autor, lista in textos.items():
+        altos = [ref for ref, t in lista if senales_ia(t)[0] >= 0.6]
+        if len(altos) >= 2:
+            agregar(autor, "indirecta", "estilo_textos",
+                    f"{len(altos)} descripción(es) de PR o issue con varios rasgos de texto generado (rayas largas, muletillas, "
+                    "vocabulario genérico, viñetas con etiquetas en negrita).", altos)
     return salida
+
+
+ARCHIVOS_EN_BLOQUE = 40
+RE_FRASES_IA = re.compile(
+    r"\b(this (commit|pr|change) (adds|introduces|implements)|comprehensive|seamless(ly)?|streamline[ds]?|robust|leverag(e|ing)"
+    r"|enhance[ds]? (the )?(overall|user)|se implement[oó] (una|un) (soluci[oó]n|sistema) (integral|robust[oa]))\b", re.I)
+
+
+def estilo_mensaje(mensaje: str) -> bool:
+    """Mensaje de commit con rasgos de texto generado: no prueba nada, solo se cuenta si se repite."""
+    lineas = [l for l in mensaje.splitlines()[1:] if l.strip()]
+    vinetas = sum(1 for l in lineas if re.match(r"\s*[-*•]\s+", l))
+    negritas = sum(1 for l in lineas if re.match(r"\s*[-*]\s+\*\*[^*]+\*\*", l))
+    largo = len(mensaje) >= 350 and vinetas >= 4
+    return bool(largo or negritas >= 2 or RE_FRASES_IA.search(mensaje) or re.search(r"[✨🚀✅🎯🔧📝]", mensaje.splitlines()[0] if mensaje else ""))
+
+
+# Qué se busca al revisar el uso de IA: se muestra en el portal y en los reportes.
+# familia: directa (huella de una herramienta), masiva (código que llega en bloque),
+#          estilo (cómo está escrito), ritmo (cuándo y cómo se trabaja).
+FAMILIAS_IA = {
+    "directa": ("Evidencia directa", "Huella explícita de una herramienta de IA. Es un hecho verificable en GitHub."),
+    "masiva": ("Subida masiva", "Código o archivos que llegan en bloque, sin la historia de cambios pequeños que deja escribirlos."),
+    "estilo": ("Estilo de los textos", "Rasgos de redacción típicos de texto generado en commits, PR, historias y ceremonias."),
+    "ritmo": ("Ritmo de trabajo", "Cuándo se trabajó: todo concentrado antes del corte o en ráfagas."),
+}
+CRITERIOS_IA = [
+    # (tipo, familia, nombre, qué se busca, cómo se mide)
+    ("commit_firmado_por_ia", "directa", "Commits firmados por un asistente",
+     "Que el propio commit diga que lo escribió una herramienta.", "Co-authored-by: Copilot/Claude/Cursor…, «Generated with…» o 🤖 en el mensaje."),
+    ("commits_de_agente_ia", "directa", "Commits hechos por un agente",
+     "Commits cuyo autor es la cuenta de un agente (Copilot coding agent, Devin, Claude, Jules…).", "Autor del commit en la lista de cuentas de agentes."),
+    ("pr_de_agente_ia", "directa", "PR abiertos por un agente", "Pull requests creados por un agente de IA.", "Autor del PR en la lista de cuentas de agentes."),
+    ("pr_con_texto_generado", "directa", "PR que declaran texto generado", "La descripción del PR dice que fue generada.", "«Generated with…», «as an AI language model», firma de Copilot."),
+    ("issue_con_texto_generado", "directa", "Issues que declaran texto generado", "La issue dice que su texto fue generado.", "Las mismas frases en el cuerpo de la issue."),
+    ("ramas_de_agente_ia", "directa", "Ramas de agentes", "Ramas creadas por agentes.", "Nombres copilot/…, claude/…, codex/…, cursor/…"),
+    ("config_asistente_ia", "directa", "Configuración de asistentes en el repo", "Archivos que configuran un asistente para el proyecto.",
+     "CLAUDE.md, AGENTS.md, .cursorrules, copilot-instructions.md, .windsurfrules…"),
+    ("revision_automatica_ia", "directa", "Revisiones automáticas", "PR revisados por un bot de IA (CodeRabbit, Copilot…).", "Autor de la revisión del PR."),
+    ("codigo_en_bloque", "masiva", "Código escrito en bloque",
+     "Cientos o miles de líneas que aparecen de una vez, sin pasos intermedios.",
+     "2.400+ líneas en un commit, o 500+ líneas a menos de 15 minutos del commit anterior; luego se abre el commit y se descuentan "
+     "archivos generados (lockfiles, compilados, imágenes, datos): si quedan menos de 400 líneas escritas, se descarta."),
+    ("archivos_en_bloque", "masiva", "Subida masiva de archivos",
+     "Un commit que sube decenas de archivos nuevos de golpe (por ejemplo, un proyecto completo copiado).",
+     f"{ARCHIVOS_EN_BLOQUE}+ archivos en un commit, sin contar archivos generados."),
+    ("estilo_mensajes_commit", "estilo", "Estilo de los mensajes de commit",
+     "Mensajes con la forma típica de un asistente: cuerpo largo con viñetas, etiquetas en negrita, emojis o frases de plantilla.",
+     "Se marca si pasa en al menos 3 commits y en el 25% o más de los commits del estudiante."),
+    ("estilo_textos", "estilo", "Estilo de PR e historias de usuario",
+     "Descripciones con varios rasgos de texto generado a la vez.",
+     "Rayas largas (—), muletillas («cabe destacar», «en resumen»), vocabulario genérico («robusto», «integral»), emojis como viñetas; "
+     "puntaje de estilo de 60% o más en al menos 2 textos del autor."),
+    ("ceremonias", "estilo", "Estilo de las ceremonias ágiles",
+     "Plannings, dailies, reviews y retros que suenan generados.", "Los mismos rasgos de estilo y, con la capa de IA, el juicio de DeepSeek (≥ 70%). Pestaña Ágil."),
+    ("ultima_hora", "ritmo", "Trabajo de última hora",
+     "Que la mayoría del trabajo aparezca en las horas previas al corte.", "40% o más de los commits del estudiante en las 48 horas antes del corte."),
+    ("commits_grandes", "ritmo", "Commits muy grandes", "Pocos commits que concentran mucho trabajo.", "800+ líneas añadidas en un commit."),
+]
+FAMILIA_DE = {t: f for t, f, *_ in CRITERIOS_IA}
 
 
 # ====================================================================== evaluación por rúbrica
@@ -881,6 +1073,7 @@ CHECKS = {f.__name__: f for f in [
     ceremonias, hitos, trazabilidad, aporte_historias, codigo_fuente, sub_issues, pipelines, diagramas,
     patrones_gof, docker, pipeline_docker, cobertura, pipeline_pruebas, sonar, metricas_docs, sms,
     historias_por_sprint, commits_por_sprint, equilibrio, versiones, postmortem,
+    modelo_datos, scripts_sql, consultas_sql, migraciones,
 ]}
 
 

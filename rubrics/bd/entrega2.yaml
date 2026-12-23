@@ -1,0 +1,50 @@
+# Rúbrica de ejemplo, Bases de Datos · Entrega 2 (implementación del esquema). El profesor la ajusta en el portal.
+entrega: entrega2
+nombre: Implementación del esquema
+evaluacion:
+  desde: corte_anterior
+  rutas: [db, sql, database, migrations, src]
+  que_se_evalua:
+    - Scripts DDL que crean el esquema con llaves primarias, foráneas, restricciones e índices
+    - Datos de prueba (DML) suficientes para probar las consultas
+    - Versionamiento del esquema con migraciones o scripts numerados
+    - Actividad del equipo entre la entrega 1 y la entrega 2
+criterios:
+  - id: esquema
+    nombre: Scripts DDL del esquema
+    peso: 0.40
+    tipo: auto
+    checks: [scripts_sql]
+    conceptos: [DDL, Integridad referencial, Restricciones, Índices]
+    niveles:
+      - {nombre: Excelente, rango: [4.0, 5.0], descripcion: "Todas las tablas del modelo con PK, FK, restricciones (NOT NULL, UNIQUE, CHECK) e índices; datos de prueba."}
+      - {nombre: Bueno, rango: [3.5, 3.9], descripcion: "Esquema completo con llaves, pero pocas restricciones o sin datos de prueba."}
+      - {nombre: Regular, rango: [2.6, 3.4], descripcion: "Esquema parcial o sin integridad referencial."}
+      - {nombre: Deficiente, rango: [1.0, 2.5], descripcion: "No hay scripts del esquema."}
+  - id: versionamiento
+    nombre: Versionamiento del esquema
+    peso: 0.20
+    tipo: auto
+    checks: [migraciones, conventional_commits]
+    conceptos: [Migraciones, Control de versiones]
+    niveles:
+      - {nombre: Excelente, rango: [4.0, 5.0], descripcion: "El esquema evoluciona con migraciones o scripts numerados y commits claros."}
+      - {nombre: Deficiente, rango: [1.0, 3.9], descripcion: "Un solo script reemplazado una y otra vez, sin historia."}
+  - id: aporte_trazabilidad
+    nombre: Aporte individual y trazabilidad
+    peso: 0.20
+    tipo: auto
+    checks: [trazabilidad, equilibrio]
+    conceptos: [Trazabilidad, Trabajo en equipo]
+    niveles:
+      - {nombre: Excelente, rango: [4.0, 5.0], descripcion: "Todos los integrantes aportan de forma regular y el trabajo se liga a issues."}
+      - {nombre: Deficiente, rango: [1.0, 3.9], descripcion: "Aporte concentrado en pocas personas o sin trazabilidad."}
+  - id: sustentacion
+    nombre: Sustentación del esquema
+    peso: 0.20
+    tipo: humano
+    checks: []
+    conceptos: [Decisiones de implementación]
+    niveles:
+      - {nombre: Excelente, rango: [4.0, 5.0], descripcion: "Explican las restricciones e índices que eligieron."}
+      - {nombre: Deficiente, rango: [1.0, 3.9], descripcion: "No explican el esquema que entregaron."}

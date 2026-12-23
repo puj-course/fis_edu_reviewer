@@ -79,7 +79,7 @@ def test_cabeceras_y_caracteres_nulos(app, monkeypatch):
 def test_todas_las_paginas_exigen_sesion_y_las_del_profesor_se_niegan(curso, app):
     """Recorre el mapa completo de rutas: una página nueva sin protección hace fallar esta prueba."""
     _, ana, _ = curso
-    anonimo, publicas = app.test_client(), {"ingresar", "salud", "sesion"}
+    anonimo, publicas = app.test_client(), {"ingresar", "salud", "sesion", "favicon"}
     for regla in app.url_map.iter_rules():
         ruta = re.sub(r"<int:\w+>", "1", regla.rule)
         ruta = re.sub(r"<[^>]+>", "x", ruta)

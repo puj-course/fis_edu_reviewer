@@ -69,14 +69,14 @@ def sembrar(app) -> None:
     enviar("/grupos", clase="1204", cantidad="4")
     cuentas = [("profesor", "profe", CLAVE)]
     with psycopg.connect(DSN, autocommit=True) as con:
-        cfg, caso = con.execute("SELECT valor FROM portal.config WHERE clave = 'curso'").fetchone()[0], con.execute("SELECT contenido FROM sim.casos").fetchone()[0]
+        cfg, caso = con.execute("SELECT valor FROM portal.config WHERE clave = 'curso:fis'").fetchone()[0], con.execute("SELECT contenido FROM sim.casos").fetchone()[0]
         sistemas = [s["id"] for s in caso["sistemas"]]
         for n, (login, nombre) in enumerate(GENTE, 1):
             enviar(f"/grupos/{n}", repo=f"puj-course/{cfg['repo_prefijo']}1204_G{n}", sistema=sistemas[(n - 1) % len(sistemas)], activo="1")
             pagina = enviar(f"/grupos/{n}/integrantes", lista=f"{login}; {nombre}; ; Scrum Master").text
             cuentas.append((f"estudiante del G{n}", login, re.search(r"<td><code>([^<]+)</code>", pagina)[1]))
         cfg["simulador"] = {**entrevista.REGLAS, **(cfg.get("simulador") or {}), "inicio": dt.date.today().isoformat()}
-        con.execute("UPDATE portal.config SET valor = %s::jsonb WHERE clave = 'curso'", (json.dumps(cfg),))
+        con.execute("UPDATE portal.config SET valor = %s::jsonb WHERE clave = 'curso:fis'", (json.dumps(cfg),))
         ejemplo_de_citas(con, caso, sistemas[0], cfg["periodo"])
     CUENTAS.parent.mkdir(exist_ok=True)
     CUENTAS.write_text("Copia de pruebas: http://127.0.0.1:8791\n\n" + "\n".join(f"{q:20} usuario: {u:12} clave: {c}" for q, u, c in cuentas) + "\n", encoding="utf-8")

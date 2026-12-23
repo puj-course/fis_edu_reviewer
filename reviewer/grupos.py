@@ -288,7 +288,7 @@ def registrar(app, cfg, cfg_vista) -> None:
                 quien = g.usuario["login"]
                 # Primero el archivo del período que cierra: si algo falla después, no se pierde nada.
                 configuracion.guardar(p._con(), f"periodo:{actual}", {"curso": configuracion.sin_rubricas(c), "rubricas": c["_rubricas"]}, quien)
-                configuracion.guardar(p._con(), "curso", nuevo, quien)
+                configuracion.guardar_curso(p._con(), nuevo, quien)
                 n = len(p.ejecutar("UPDATE portal.usuarios SET activo = false, version = version + 1 WHERE rol = 'estudiante' AND activo RETURNING login"))
                 session.pop("periodo", None)
                 p.auditar("periodo_nuevo", f"{actual} → {nuevo['periodo']}; {n} cuentas de estudiantes desactivadas")

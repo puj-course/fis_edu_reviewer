@@ -1,0 +1,41 @@
+# Configuración de la asignatura Bases de Datos. Se siembra la primera vez; después se administra en el portal.
+id: bd
+sigla: BD
+org: puj-course
+curso: Bases de Datos
+periodo: "2630"
+
+# Los repos de equipo se descubren por prefijo: BD_<periodo>_<clase>_G<n>
+repo_prefijo: "BD_2630_"
+repos_excluir: []
+
+entregas:
+  entrega1: {rubrica: rubrics/bd/entrega1.yaml, fecha: "2026-09-11"}
+  entrega2: {rubrica: rubrics/bd/entrega2.yaml, fecha: "2026-10-23"}
+  entrega3: {rubrica: rubrics/bd/entrega3.yaml, fecha: "2026-11-20"}
+
+ignorar_usuarios:
+  - github-actions[bot]
+  - dependabot[bot]
+  - web-flow
+
+detectar_monitores: true
+
+estructura_esperada:
+  carpetas: [db, docs]
+  archivos: [README.md]
+readme_secciones:
+  - descripcion
+  - equipo
+  - modelo
+  - instalacion
+
+senales:
+  commit_grande_lineas: 800
+  horas_antes_de_entrega: 48
+  max_fraccion_ultima_hora: 0.4
+
+etiqueta_bitacora: fis-reviewer
+
+# Revisión programada pausada hasta que existan los repos de los equipos.
+programacion: {activa: false, intervalo_horas: 24, con_ia: true, sonar_interno: false}

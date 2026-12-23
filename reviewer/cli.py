@@ -3,6 +3,7 @@
     python -m reviewer revisar --repo puj-course/FIS_2630_1204_G1 --entrega entrega1
     python -m reviewer revisar-todos --entrega auto --ia
     python -m reviewer revisar-todos --entrega auto --ia --publicar
+    python -m reviewer revisar-todos --asignatura bd --entrega entrega1
     python -m reviewer trabajador            # cola de revisiones del portal
     python -m reviewer usuario agregar ana --admin
 """
@@ -55,15 +56,22 @@ def elegir_entrega(cfg: dict, pedida: str) -> str:
 
 
 def revisar_repo(gh: GitHub, llm: DeepSeek, cfg: dict, repo: str, entrega: str, args, almacen=None) -> dict:
+    from .configuracion import ventana
+
     rubrica = cfg["_rubricas"][entrega] if "_rubricas" in cfg else cargar_yaml(cfg["entregas"][entrega]["rubrica"])
+    alcance = rubrica.get("evaluacion") or {}
     # Antes de la fecha de entrega se revisa "a hoy"; después, la foto del día de la entrega.
     hasta = args.hasta or min(cfg["entregas"][entrega]["fecha"], dt.date.today().isoformat())
-    carpeta = os.path.join(args.salida, repo.split("/")[-1], entrega)
+    desde, _ = ventana(cfg, entrega)
+    carpeta = os.path.join(args.salida, cfg.get("id", "fis"), repo.split("/")[-1], entrega)
     if args.evidencia:
         with open(args.evidencia, encoding="utf-8") as f:
             ev = json.load(f)
     else:
-        ev = collect(gh, repo, hasta, con_wiki=not args.sin_wiki)
+        ev = collect(gh, repo, hasta, con_wiki=not args.sin_wiki, ramas_pedidas=alcance.get("ramas"))
+    # Período y alcance de la rúbrica: la actividad cuenta desde `desde`; el código se busca en `rutas`.
+    ev["desde"] = desde if desde and desde < hasta else None
+    ev["rutas"] = alcance.get("rutas") or []
     if getattr(args, "sonar_interno", False):
         from . import sonar_interno
 
@@ -169,6 +177,8 @@ def main(argv=None) -> int:
         s.add_argument("--entrega", default="auto")
         s.add_argument("--hasta", help="fecha de corte YYYY-MM-DD (por defecto, la de la entrega o hoy)")
         s.add_argument("--config", default="config/course.yaml")
+        s.add_argument("--asignatura", default=os.environ.get("FIS_ASIGNATURA"),
+                       help="id de la asignatura (fis, bd…); por defecto la primera configurada")
         s.add_argument("--salida", default="salida")
         s.add_argument("--ia", action="store_true", help="usar DeepSeek para los criterios cualitativos")
         s.add_argument("--publicar", action="store_true", help="comentar el informe formativo en el repo del equipo")
@@ -194,7 +204,8 @@ def main(argv=None) -> int:
     from . import configuracion
 
     # Con base de datos, la configuración y las rúbricas son las que el profesor administra en el portal.
-    cfg = configuracion.cargar(os.environ.get("FIS_PG_DSN"), args.config)
+    cfg = configuracion.cargar(os.environ.get("FIS_PG_DSN"), args.config, args.asignatura)
+    print(f"Asignatura: {cfg.get('curso', cfg.get('id'))} ({cfg.get('id')})", flush=True)
     gh, llm = GitHub(), DeepSeek()
     # `todas` revisa las tres entregas, cada una con su fecha de corte.
     entregas = sorted(cfg["entregas"], key=lambda k: cfg["entregas"][k]["fecha"]) if args.entrega == "todas"         else [elegir_entrega(cfg, args.entrega)]

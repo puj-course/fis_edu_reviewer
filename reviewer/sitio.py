@@ -29,7 +29,7 @@ a{color:var(--acc)}code{font-size:12px}
 .salir{color:#fff;opacity:.85;font:inherit;font-size:13px;background:none;cursor:pointer;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px 12px}
 .quien a{color:#fff;font-size:13px;opacity:.9}.enlinea{display:inline;margin:0}
 .salir:hover{opacity:1;background:rgba(255,255,255,.1)}
-nav{display:flex;gap:4px;flex-wrap:wrap;overflow-x:auto}
+nav{display:flex;gap:2px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
 nav a{color:#dce6f7;text-decoration:none;font-weight:600;font-size:14px;padding:8px 12px;border-radius:8px 8px 0 0;white-space:nowrap}
 nav a:hover{background:rgba(255,255,255,.08);color:#fff}nav a.on{background:var(--bg);color:var(--fg)}
 main{max-width:1200px;margin:0 auto;padding:24px 16px 56px}
@@ -104,13 +104,53 @@ footer{color:var(--mut);font-size:12px;text-align:center;padding:24px 16px;borde
 border-radius:12px;padding:8px 10px;margin-bottom:16px;box-shadow:var(--sombra)}
 .subnav .grupo{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.subnav .et{font-size:12px;color:var(--mut);font-weight:700;
 text-transform:uppercase;letter-spacing:.06em;margin-right:2px}
-nav .sep{width:1px;background:rgba(255,255,255,.25);margin:6px 6px 0}
+nav .sep{flex:none;width:1px;background:rgba(255,255,255,.25);margin:8px 6px 4px}
+.barra{position:sticky;top:0;z-index:20;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+.asigs{display:flex;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:2px}
+.asig{color:#dce6f7;text-decoration:none;font-size:13px;font-weight:700;padding:4px 12px;border-radius:999px}
+.asig:hover{color:#fff}.asig.on{background:var(--jav-oro);color:#2b2100}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
+.fam{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+.fam .card{border-top:3px solid var(--s1)}.fam .card.masiva{border-top-color:var(--s6)}.fam .card.estilo{border-top-color:var(--s5)}
+.fam .card.ritmo{border-top-color:var(--s3)}.fam .card.directa{border-top-color:var(--bad)}
+.fam .n{font-size:26px;font-weight:700}
+.rep-acc{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.rep-acc .et{font-size:12px;color:var(--mut);font-weight:700}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--bd);border-radius:9px;overflow:hidden;background:var(--card)}
+.seg a{padding:4px 11px;font-size:13px;font-weight:600;color:var(--acc);text-decoration:none;border-left:1px solid var(--bd)}
+.seg a:first-child{border-left:0}.seg a:hover{background:var(--bg)}
+.seg a.on{background:var(--jav-azul);color:#fff;cursor:default}.seg a.on::before{content:"✓ "}
+.vacio{border:1px dashed var(--bd);border-radius:12px;padding:18px;text-align:center;color:var(--mut)}
+@media (max-width:600px){main{padding:16px 12px 40px}.barra .in{padding:10px 12px 0}.marca .u{display:none}
+.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.hero{align-items:flex-start}.quien{display:none}}
+@media print{.barra,footer,.subnav,.rep-acc,.seg,.btn{display:none!important}body{background:#fff}main{max-width:none;padding:0}
+.card,.kpi,.tw{box-shadow:none;break-inside:avoid}}
 """
 
-# Primero lo que se analiza (de lo general a cada equipo y estudiante); después, la operación del agente.
-NAV = [("", "Panorama"), ("equipos", "Equipos"), ("agil", "Ágil"), ("calidad", "Sonar"), ("estudiantes", "Estudiantes"),
-       ("ia", "Uso de IA"), ("tableros", "Tableros"), None, ("revisiones", "Revisiones"), ("rubricas", "Rúbricas"), ("simulador", "Entrevistas"), ("casos", "Caso"), ("grupos", "Grupos"), ("agente", "El agente")]
-NAV_ESTUDIANTE = [("mi-equipo", "Mi equipo"), ("entrevistas", "Entrevistas")]
+TITULOS_CHECK = {
+    "aporte_historias": "Aporte individual en historias", "ceremonias": "Ceremonias ágiles", "cobertura": "Cobertura de pruebas",
+    "codigo_fuente": "Código fuente (evidencia)", "commits_por_sprint": "Commits por sprint", "conventional_commits": "Conventional Commits",
+    "diagramas": "Diagramas de diseño", "docker": "Docker y Docker Compose", "equilibrio": "Equilibrio del equipo",
+    "estructura": "Estructura del repositorio", "gitflow": "GitFlow", "historias_estructura": "Estructura de las historias de usuario",
+    "historias_por_sprint": "Historias por sprint", "hitos": "Milestones", "issues_completas": "Características de las issues",
+    "kanban": "Flujo Kanban", "metricas_docs": "Documentación de métricas", "patrones_gof": "Patrones GoF",
+    "pipeline_docker": "Pipeline de CI/CD con Docker", "pipeline_pruebas": "Pruebas en el pipeline", "pipelines": "Pipelines de GitHub Actions",
+    "postmortem": "Postmortem", "readme": "README", "sms": "Integración de mensajería", "sonar": "SonarQube",
+    "sub_issues": "Sub-issues técnicas", "trazabilidad": "Trazabilidad issue – commit – cierre", "versiones": "Versiones y releases", "wiki": "Wiki",
+    "modelo_datos": "Modelo de datos", "scripts_sql": "Scripts SQL del esquema", "consultas_sql": "Consultas y lógica en la base",
+    "migraciones": "Versionamiento del esquema",
+}
+
+
+# Navegación agrupada: primero lo que se analiza, luego los reportes y al final la operación del agente.
+NAV = [("Análisis", [("panorama", "Panorama"), ("equipos", "Equipos"), ("estudiantes", "Estudiantes"), ("agil", "Ágil"),
+                     ("calidad", "Sonar"), ("ia", "Uso de IA")]),
+       ("Reportes", [("reportes", "Reportes"), ("tableros", "Tableros")]),
+       ("Simulador", [("simulador", "Entrevistas"), ("casos", "Caso"), ("grupos", "Grupos")]),
+       ("Operación", [("revisiones", "Revisiones"), ("rubricas", "Rúbricas"), ("agente", "El agente")])]
+
+FAVICON = ("data:image/svg+xml," + "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 56'%3E%3Cpath d='M24 2 44 9v18c0 13-8.6 "
+           "22.6-20 27C12.6 49.6 4 40 4 27V9z' fill='%232c5697' stroke='%23f2b705' stroke-width='3'/%3E%3C/svg%3E")
+NAV_ESTUDIANTE = [("", [("mi-equipo", "Mi equipo"), ("entrevistas", "Entrevistas")])]
 
 
 def corto(eq: str) -> str:
@@ -118,37 +158,71 @@ def corto(eq: str) -> str:
     return eq.rsplit("_", 1)[-1] if "_" in eq else eq
 
 
+def enlace(r: str, k: str) -> str:
+    """Enlace a una sección. La raíz (Panorama) nunca queda como href vacío: eso recargaría la página actual."""
+    k = "" if k == "panorama" else k
+    return E(f"{r}{k}") if (r or k) else "./"
+
+
+def seg(opciones, etiqueta: str = "") -> str:
+    """Selector con una sola opción elegida. `opciones` = [(href, texto, elegida, title)]."""
+    items = "".join(f'<a href="{h}"{" class=on aria-current=true" if on else ""}{f" title={chr(34)}{E(t)}{chr(34)}" if t else ""}>{x}</a>'
+                    for h, x, on, t in opciones)
+    return f'<span class="seg" role="group"{f" aria-label={chr(34)}{E(etiqueta)}{chr(34)}" if etiqueta else ""}>{items}</span>'
+
+
 def barra_equipo(r: str, eq: str, equipos: list[str], vista: str, repo: str = "", acciones: str = "") -> str:
     """Subnavegación común de las vistas de un equipo: cambiar de equipo sin perder la vista y cambiar de vista."""
-    destino = {"resumen": "equipos", "agil": "agil"}
-    eqs = "".join(f'<a class="btn peq {"" if e == eq else "sec"}" href="{r}{destino[vista]}/{E(e)}" title="{E(e)}">{E(corto(e))}</a>'
-                  for e in equipos)
-    vistas = (f'<a class="btn peq {"" if vista == "resumen" else "sec"}" href="{r}equipos/{E(eq)}">Resumen y rúbrica</a>'
-              f'<a class="btn peq {"" if vista == "agil" else "sec"}" href="{r}agil/{E(eq)}">Metodología ágil</a>'
+    destino = {"resumen": "equipos", "agil": "agil", "reporte": "reportes/equipo"}
+    eqs = seg([(f"{r}{destino[vista]}/{E(e)}", E(corto(e)), e == eq, e) for e in equipos], "Equipo")
+    vistas = (seg([(f"{r}equipos/{E(eq)}", "Resumen y rúbrica", vista == "resumen", ""),
+                   (f"{r}agil/{E(eq)}", "Metodología ágil", vista == "agil", ""),
+                   (f"{r}reportes/equipo/{E(eq)}", "Reporte", vista == "reporte", "")], "Vista")
               + (f'<a class="btn peq sec" href="https://github.com/{E(repo)}">GitHub ↗</a>' if repo else ""))
     return (f'<div class="subnav"><div class="grupo"><span class="et">Equipo</span>{eqs}</div>'
             f'<div class="grupo"><span class="et">Vista</span>{vistas}{acciones}</div></div>')
 
 
 def pagina(titulo: str, cuerpo: str, r: str = "", activo: str = "", usuario: dict | None = None, aviso: str = "",
-           tipo_aviso: str = "ok", refrescar: int = 0) -> str:
-    """Documento completo. `r` = prefijo relativo hasta la raíz del portal ("", "../", ...)."""
+           tipo_aviso: str = "ok", refrescar: int = 0, asignaturas: list[dict] | None = None, asignatura: dict | None = None,
+           ruta: str = "") -> str:
+    """Documento completo. `r` = prefijo relativo hasta la raíz del portal ("", "../", ...).
+
+    `asignaturas` / `asignatura`: lista y asignatura elegida (selector de la barra); `ruta` es la página actual,
+    para cambiar de asignatura sin salir de ella.
+    """
     rol = (usuario or {}).get("rol")
-    items = NAV + ([("pruebas", "Pruebas"), ("admin", "Administración")] if rol == "admin" else []) if rol in ("admin", "colega") else NAV_ESTUDIANTE
-    pie = "Las notas son sugerencias: la calificación la decide el profesor." if rol in ("admin", "colega") else marca.CURSO
-    nav = "".join('<span class="sep"></span>' if it is None else
-                  f'<a href="{r}{it[0]}"{" class=on" if it[0] == activo else ""}>{it[1]}</a>' for it in items)
-    quien = (f'<span class="quien"><a href="{r}cuenta">{E(usuario["nombre"])}</a></span>' if usuario else "")
-    salir = f'<form method="post" action="{r}salir" class="enlinea"><input type="hidden" name="csrf" value="{E(usuario.get("csrf", ""))}">'             f'<button class="salir">Salir</button></form>' if usuario else ""
+    personal = usuario is None or rol in ("admin", "colega")
+    # Los clientes simulados, los grupos y el caso son de FIS: en otra asignatura no se muestran.
+    con_simulador = (asignatura or {}).get("id", "fis") == "fis"
+    grupos = ([x for x in NAV if con_simulador or x[0] != "Simulador"]
+              + ([("Admin", ([("pruebas", "Pruebas")] if con_simulador else []) + [("admin", "Administración")])] if rol == "admin" else [])
+              ) if personal else NAV_ESTUDIANTE
+    pie = "Las notas son sugerencias: la calificación la decide el profesor." if personal else marca.CURSO
+    nav = '<span class="sep"></span>'.join(
+        "".join(f'<a href="{enlace(r, k)}"{" class=on aria-current=page" if k == activo else ""}>{n}</a>' for k, n in items)
+        for _, items in grupos)
+    quien = (f'<span class="quien"><a href="{r}cuenta" title="Mi cuenta">{E(usuario["nombre"])}</a></span>' if usuario else "")
+    salir = (f'<form method="post" action="{r}salir" class="enlinea"><input type="hidden" name="csrf" value="{E(usuario.get("csrf", ""))}">'
+             f'<button class="salir">Salir</button></form>') if usuario else ""
+    asig = asignatura or {}
+    selector = ""
+    if asignaturas and len(asignaturas) > 1:
+        # Al cambiar de asignatura se vuelve a la sección (no al detalle de un equipo de la otra asignatura).
+        seccion = (ruta or "").split("/")[0]
+        selector = '<div class="asigs" role="group" aria-label="Asignatura">' + "".join(
+            f'<a class="asig{" on" if a["id"] == asig.get("id") else ""}" href="{enlace(r, seccion)}?asignatura={E(a["id"])}" '
+            f'title="{E(a["nombre"])}">{E(a.get("sigla") or a["id"])}</a>' for a in asignaturas) + "</div>"
+    curso = E(asig.get("nombre") or marca.CURSO)
     msj = f'<div class="flash {tipo_aviso}" role="status">{aviso}</div>' if aviso else ""
     meta = f'<meta http-equiv="refresh" content="{refrescar}">' if refrescar else ""
     return f"""<!doctype html><html lang="es"><head><meta charset="utf-8">{meta}
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
-<title>{E(titulo)} · {marca.PRODUCTO}</title><style>{CSS}</style></head>
+<link rel="icon" href="{FAVICON}"><title>{E(titulo)} · {marca.PRODUCTO}</title><style>{CSS}</style></head>
 <body><header class="barra"><div class="in"><div class="fila">
 <a class="marca" href="{r or './'}">{marca.escudo(42)}<span><span class="u">{marca.UNIVERSIDAD}</span><br>
-<span class="c">{marca.CURSO}</span></span></a><div class="fila" style="gap:10px">{quien}{salir}</div></div>
-<nav>{nav}</nav></div></header>
+<span class="c">{curso}</span></span></a><div class="fila" style="gap:10px">{selector}{quien}{salir}</div></div>
+<nav aria-label="Secciones">{nav}</nav></div></header>
 <main>{msj}{cuerpo}</main><footer>{marca.PRODUCTO} · {marca.FACULTAD}<br>
 {pie}</footer>
 </body></html>"""
@@ -430,6 +504,8 @@ GRUPOS = [
      {"diagramas", "patrones_gof"}),
     ("Calidad y DevOps", "Pipelines, pruebas y cobertura, SonarCloud, Docker y despliegue.",
      {"pipelines", "docker", "pipeline_docker", "cobertura", "pipeline_pruebas", "sonar", "metricas_docs", "sms"}),
+    ("Bases de datos", "Modelo entidad-relación y relacional, scripts DDL, consultas, vistas, procedimientos y migraciones.",
+     {"modelo_datos", "scripts_sql", "consultas_sql", "migraciones"}),
 ]
 TIPOS = {"auto": "Medible en GitHub", "asistido": "Indicadores + lectura con IA", "humano": "Lo decide el profesor"}
 
@@ -466,7 +542,7 @@ def _pagina_agente(cfg: dict, rubricas: dict, resumen: dict) -> str:
         ("Decide el profesor", "Nada se califica solo: el profesor revisa, ajusta y califica en la sustentación oral."),
     ]
     pasos = "".join(f'<div class="paso"><b>{E(t)}</b><p>{E(d)}</p></div>' for t, d in flujo)
-    return (_hero("Primer agente de apoyo docente · FIS", "Un revisor formativo para los proyectos de la asignatura",
+    return (_hero(f"Primer agente de apoyo docente · {E(cfg.get('sigla') or cfg.get('curso') or 'FIS')}", "Un revisor formativo para los proyectos de la asignatura",
                   "Acompaña la revisión de código, arquitectura y proceso ágil de los equipos, entrega a entrega.")
             + _kpis([(str(resumen.get("equipos", 0)), "equipos revisados"), (str(resumen.get("estudiantes", 0)), "estudiantes"),
                      (str(len(entregas)), "entregas con rúbrica"), (str(len(revisados)), "verificaciones automáticas")])
@@ -488,14 +564,22 @@ nunca nombres, usuarios ni correos.</p></div></div>""")
 class Datos:
     """Todo lo que muestran las páginas, leído de PostgreSQL en cada petición."""
 
-    def __init__(self, cur, prefijo: str = ""):
-        # Solo los equipos del período: el prefijo del repo los distingue.
-        q = lambda sql, *a: [f for f in _consultar(cur, sql, *a) if f["equipo"].startswith(prefijo)]
+    def __init__(self, cur, asignatura: str | None = None, prefijo: str = ""):
+        base = lambda sql, *a: _consultar(cur, sql, *a)
+        self.asignatura = asignatura
+        # Solo los equipos de la asignatura elegida (FIS, Bases de Datos…) y del período que se mira: el prefijo del repo los distingue.
+        self.equipos_asig = {r["equipo"] for r in base("SELECT DISTINCT equipo FROM fis.revisiones WHERE asignatura = %s", asignatura)} if asignatura else None
+        q = lambda sql, *a: [f for f in base(sql, *a) if "equipo" not in f or (f["equipo"].startswith(prefijo) and (self.equipos_asig is None or f["equipo"] in self.equipos_asig))]
         self.revisiones = q("SELECT * FROM fis.v_revision_actual ORDER BY equipo, entrega")
         self.vacio = not self.revisiones
         if self.vacio:
-            self.rev_eq, self.equipo_de, self.sonar_eq, self.sonar_int, self.agil = {}, {}, {}, {}, {}
-            self.repo_de, self.revisada = {}, {}
+            # Asignatura sin revisiones todavía: todas las vistas deben poder mostrarse vacías.
+            for nombre in ("rev_eq", "equipo_de", "sonar_eq", "sonar_int", "agil", "actividad", "ap_eq", "crit_eq", "fal_eq",
+                           "hist_eq", "ia_eq", "ia_lg", "nombre_entrega", "preg_lg", "rec_lg", "repo_de", "revisada", "sem_eq",
+                           "sem_lg", "sen_eq", "sen_lg", "top_lg"):
+                setattr(self, nombre, {})
+            self.criterios, self.entregas, self.ia_ceremonias, self.uso_ia = [], [], [], []
+            self.ent_actual = None
             return
         historia = q("""SELECT DISTINCT ON (equipo, entrega, revisada::date) equipo, entrega, entrega_nombre,
                                revisada::date AS dia, pre_nota
@@ -518,6 +602,9 @@ class Datos:
         self.sonar_eq = {r["equipo"]: r for r in q("SELECT * FROM fis.sonar")}
         self.sonar_int = {r["equipo"]: r for r in q("SELECT * FROM fis.sonar_interno")}
         self.agil = {r["equipo"]: r for r in q("SELECT * FROM fis.agil_resumen")}
+        # Registros de ceremonias con estilo de texto generado, por autor (para la página de uso de IA y los reportes).
+        self.ia_ceremonias = q("""SELECT equipo, autor, count(*) AS n FROM fis.agil_registros
+                                  WHERE coalesce(ia_llm, 0) >= 0.7 OR coalesce(ia_estilo, 0) >= 0.6 GROUP BY equipo, autor""")
         self.actividad = {r["equipo"]: r for r in q("""
             SELECT equipo, count(*) FILTER (WHERE NOT es_merge) AS commits,
                    round(100.0 * avg(convencional::int) FILTER (WHERE NOT es_merge)) AS conv,
@@ -625,38 +712,92 @@ def agente(d: Datos, cfg: dict, r: str) -> str:
     return cuerpo.replace('href="rubricas/', f'href="{r}rubricas/')
 
 
+def familias_ia(d: Datos) -> dict[str, dict[str, list[dict]]]:
+    """Hallazgos por estudiante y familia: {login: {familia: [hallazgos]}} (evidencias de IA, señales de ritmo y ceremonias)."""
+    from .checks import FAMILIA_DE
+
+    salida: dict = defaultdict(lambda: defaultdict(list))
+    for f in d.uso_ia:
+        fam = FAMILIA_DE.get(f["tipo"], "directa" if f["nivel"] == "directa" else "masiva")
+        salida[f["login"]][fam].append({"tipo": f["tipo"], "detalle": f["detalle"], "refs": f.get("refs") or ""})
+    for login, filas in d.sen_lg.items():
+        for f in filas:
+            if FAMILIA_DE.get(f["tipo"]) == "ritmo":
+                salida[login]["ritmo"].append({"tipo": f["tipo"], "detalle": f["detalle"], "refs": f.get("commits") or ""})
+    for f in getattr(d, "ia_ceremonias", []):
+        if f["autor"]:
+            salida[f["autor"]]["estilo"].append({"tipo": "ceremonias", "detalle": f"{f['n']} registro(s) de ceremonias con estilo de texto generado.",
+                                                 "refs": ""})
+    return salida
+
+
+def explicacion_ia() -> str:
+    """Qué se busca al revisar el uso de IA, criterio por criterio (también va en los reportes)."""
+    from .checks import CRITERIOS_IA, FAMILIAS_IA
+
+    bloques = []
+    for fam, (nombre, que) in FAMILIAS_IA.items():
+        filas = [[f"<b>{E(n)}</b>", E(busca), f'<span class="mut" style="font-size:13px">{E(mide)}</span>']
+                 for _t, f, n, busca, mide in CRITERIOS_IA if f == fam]
+        bloques.append(f'<h3 style="margin-top:16px">{E(nombre)}</h3><p class="mut" style="font-size:14px">{E(que)}</p>'
+                       + _tabla(["Criterio", "Qué se busca", "Cómo se mide"], filas))
+    return "".join(bloques)
+
+
 def uso_ia(d: Datos, r: str) -> str:
     if d.vacio:
         return _sin_datos(r, "Uso de inteligencia artificial")
-    ia_cuenta = Datos.ia_cuenta
+    from .checks import FAMILIAS_IA
+
+    fam = familias_ia(d)
     filas_ia, n_dir, n_ind = [], 0, 0
+    totales = {k: 0 for k in FAMILIAS_IA}
     for login in sorted(d.equipo_de, key=lambda l: (d.equipo_de[l], l.lower())):
-        propias = [f for f in d.uso_ia if f["login"] == login]
-        di, ii = ia_cuenta(propias)
-        n_dir += bool(di)
-        n_ind += bool(not di and ii)
-        detalle = "<ul class='lst'>" + "".join(
-            f"<li>{'🔴' if f['nivel'] == 'directa' else '🟡'} {E(f['detalle'])}</li>"
-            for f in {(f['nivel'], f['detalle']): f for f in propias}.values()) + "</ul>" if propias else '<span class="mut">—</span>'
-        filas_ia.append([f'<a href="{r}estudiantes/{E(login)}">{E(login)}</a>', E(d.equipo_de[login]), _chip_ia(di, ii), detalle])
+        propias = fam.get(login, {})
+        for k in FAMILIAS_IA:
+            totales[k] += bool(propias.get(k))
+        n_dir += bool(propias.get("directa"))
+        n_ind += bool(not propias.get("directa") and any(propias.get(k) for k in ("masiva", "estilo", "ritmo")))
+        celdas = []
+        for k in FAMILIAS_IA:
+            xs = propias.get(k, [])
+            if not xs:
+                celdas.append('<span class="mut">—</span>')
+                continue
+            clase = "bad" if k == "directa" else "warn"
+            celdas.append(f'<details><summary><span class="chip {clase}">{len(xs)}</span></summary><ul class="lst" style="font-size:13px">'
+                          + "".join(f"<li>{E(x['detalle'])}</li>" for x in xs) + "</ul></details>")
+        filas_ia.append([f'<a href="{r}estudiantes/{E(login)}">{E(login)}</a>', f'<a href="{r}equipos/{E(d.equipo_de[login])}">{E(corto(d.equipo_de[login]))}</a>']
+                        + celdas)
     de_equipo = [f for f in d.uso_ia if f["login"] == "(equipo)"]
     filas_eq = [[E(f["equipo"]), "🔴 directa" if f["nivel"] == "directa" else "🟡 indirecta", E(f["detalle"]),
                  " ".join(_gh(f["repo"], x) for x in (f["refs"] or "").split(",")[:6] if x.strip())]
                 for f in {(f["equipo"], f["detalle"]): f for f in de_equipo}.values()]
-    dona = _dona([("Con evidencia directa", n_dir, "var(--bad)"), ("Solo señales indirectas", n_ind, "var(--s2)"),
-                  ("Sin evidencia ni señales", len(d.equipo_de) - n_dir - n_ind, "var(--ok)")], str(len(d.equipo_de)), "estudiantes")
-    return _hero("Transparencia en el proceso", "Uso de inteligencia artificial") + f"""
-<div class="g2"><div class="card"><h3>Estudiantes por resultado</h3>{dona}</div>
-<div class="aviso"><b>Qué se verifica.</b> Evidencia <b>directa</b> (🔴): firmas de asistentes en commits, PR o issues
-(<code>Co-authored-by: Copilot/Claude</code>, «Generated with…»); commits, PR o revisiones hechos por cuentas de agentes de IA;
-ramas creadas por agentes (<code>copilot/…</code>, <code>claude/…</code>); archivos de configuración de asistentes en el repo
-(<code>CLAUDE.md</code>, <code>AGENTS.md</code>, <code>.cursorrules</code>, <code>copilot-instructions.md</code>).
-Señales <b>indirectas</b> (🟡): bloques de código de cientos o miles de líneas escritos de una vez o a minutos del commit anterior,
-sin contar archivos generados (lockfiles, imágenes, datos).<br><br>
-<b>Límite importante:</b> ninguna revisión de GitHub puede asegurar que <i>no</i> se usó IA. Copiar y pegar desde un chat no deja
-rastro. Las señales indirectas solo dicen a quién y sobre qué commit preguntar en la sustentación.</div></div>
-<h2>Por estudiante</h2>{_tabla(['Estudiante', 'Equipo', 'Resultado', 'Detalle'], filas_ia)}
-<h2>A nivel de equipo</h2>{_tabla(['Equipo', 'Tipo', 'Detalle', 'Referencias'], filas_eq)}{ia_en_ceremonias(d, r)}"""
+    dona = _dona([("Con evidencia directa", n_dir, "var(--bad)"), ("Solo indicios (masiva, estilo, ritmo)", n_ind, "var(--s2)"),
+                  ("Sin evidencia ni indicios", len(d.equipo_de) - n_dir - n_ind, "var(--ok)")], str(len(d.equipo_de)), "estudiantes")
+    tarjetas = "".join(f'<div class="card {k}"><div class="n">{totales[k]}</div><b>{E(n)}</b><p class="mut" style="font-size:13px;margin:4px 0 0">{E(q)}</p></div>'
+                       for k, (n, q) in FAMILIAS_IA.items())
+    return _hero("Transparencia en el proceso", "Uso de inteligencia artificial",
+                 "Qué se busca, cómo se mide y qué se encontró en cada estudiante. Sirve para decidir qué preguntar en la sustentación.") + f"""
+<div class="aviso"><b>Qué se está evaluando.</b> No se evalúa si el equipo usó IA (el curso puede permitirlo), sino <b>si el
+trabajo entregado muestra el proceso de quien lo hizo</b>. Se buscan cuatro tipos de rastro: <b>evidencia directa</b> de una
+herramienta, <b>subida masiva</b> de código o archivos sin historia, <b>estilo</b> de texto generado en commits, PR, historias y
+ceremonias, y <b>ritmo</b> de trabajo concentrado antes del corte. <b>Límite:</b> ninguna revisión de GitHub puede asegurar que
+<i>no</i> se usó IA (copiar desde un chat no deja rastro) ni probar que <i>sí</i> se usó a partir de indicios: los indicios dicen a
+quién y sobre qué preguntar.</div>
+<h2>Estudiantes con hallazgos, por tipo</h2><div class="fam">{tarjetas}</div>
+<div class="g2" style="margin-top:14px"><div class="card"><h3>Resultado por estudiante</h3>{dona}</div>
+<div class="card"><h3>Cómo leer la tabla</h3><p class="mut" style="font-size:14px">Cada columna es un tipo de rastro; el número es
+cuántos hallazgos tiene el estudiante. Abra el número para ver el detalle y los commits. 🔴 la evidencia directa es un hecho
+verificable; 🟡 los demás son indicios que deben conversarse con el estudiante. Los criterios exactos están al final de la página.</p></div></div>
+<h2>Por estudiante</h2>{_tabla(['Estudiante', 'Equipo'] + [n for n, _ in FAMILIAS_IA.values()], filas_ia)}
+<h2>A nivel de equipo</h2>{_tabla(['Equipo', 'Tipo', 'Detalle', 'Referencias'], filas_eq)}{ia_en_ceremonias(d, r)}
+<h2>Criterios: qué se busca y cómo se mide</h2>{explicacion_ia()}
+<div class="card" style="margin-top:14px"><h3>Criterios propuestos para una siguiente versión</h3><ul class="lst">
+<li>Archivos que aparecen completos en un commit y nunca se vuelven a modificar.</li>
+<li>Cambios bruscos de estilo de código entre entregas del mismo estudiante o entre integrantes.</li>
+<li>Comentarios de código excesivamente explicativos y uniformes en todo el proyecto.</li>
+<li>Contraste con la sustentación: registro del profesor sobre si el estudiante explica lo que subió.</li></ul></div>"""
 
 
 def equipo(d: Datos, r: str, eq: str, acciones: str = "") -> str | None:

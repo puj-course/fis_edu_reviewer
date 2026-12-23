@@ -21,8 +21,12 @@ def corte_utc(fecha: str) -> str:
     return f"{d.isoformat()}T04:59:59Z"
 
 
-def collect(gh: GitHub, repo: str, hasta: str, con_wiki: bool = True) -> dict:
-    """`repo` = "org/nombre"; `hasta` = fecha de corte YYYY-MM-DD."""
+def collect(gh: GitHub, repo: str, hasta: str, con_wiki: bool = True, ramas_pedidas: list[str] | None = None) -> dict:
+    """`repo` = "org/nombre"; `hasta` = fecha de corte YYYY-MM-DD.
+
+    `ramas_pedidas`: ramas cuyos commits se revisan (sección `evaluacion.ramas` de la rúbrica). Por defecto,
+    la rama principal y `develop` si existe.
+    """
     limite = corte_utc(hasta)
     avisos: list[str] = []
     if not gh.token:
@@ -36,10 +40,16 @@ def collect(gh: GitHub, repo: str, hasta: str, con_wiki: bool = True) -> dict:
     ramas = [b["name"] for b in gh.paginate(f"/repos/{repo}/branches", opcional=True)]
 
     ramas_commits = [rama] + [r for r in ("develop", "dev", "development") if r in ramas and r != rama][:1]
+    if ramas_pedidas:
+        existentes = [r for r in ramas_pedidas if r in ramas]
+        if existentes:
+            ramas_commits = list(dict.fromkeys(existentes))
+        else:
+            avisos.append(f"Ninguna de las ramas de la rúbrica ({', '.join(ramas_pedidas)}) existe; se revisan {', '.join(ramas_commits)}.")
     commits = _commits(gh, repo, ramas_commits, limite)
-    cabeza = next((c["sha"] for c in commits if rama in c["ramas"]), None)
+    cabeza = next((c["sha"] for c in commits if rama in c["ramas"]), None) or next((c["sha"] for c in commits), None)
 
-    if len(ramas_commits) > 1:
+    if len(ramas_commits) > 1 and ramas_commits[0] == rama:
         cmp_ = gh.get(f"/repos/{repo}/compare/{rama}...{ramas_commits[1]}", opcional=True)
         if cmp_ and cmp_.get("ahead_by", 0) > 0:
             avisos.append(
@@ -298,6 +308,7 @@ def _archivos(gh, repo, ref, paths) -> dict[str, str]:
     tomar(r"(^|/)(docker-)?compose[^/]*\.ya?ml$", 2)
     tomar(r"(^|/)sonar-project\.properties$", 1)
     tomar(r"(^|/)(pom\.xml|build\.gradle(\.kts)?|package\.json|requirements\.txt|pyproject\.toml|pubspec\.yaml)$", 4)
+    tomar(r"\.(sql|ddl|dml|psql|pgsql)$", 25)  # scripts de base de datos (asignaturas como Bases de Datos)
     docs = [p for p in paths if _PATRON_DOCS.search(p) and re.match(r"(docs?|documentacion|wiki)/", p, re.I)]
     elegidos.extend(sorted(docs, key=lambda p: (p.count("/"), len(p)))[:25])
 
