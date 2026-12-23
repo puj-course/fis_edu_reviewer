@@ -41,4 +41,7 @@ class Doble:
 
     def conversar(self, mensajes, **_):
         dicho = re.findall("«(.*?)»\n", mensajes[0]["content"].split("PARA ESTA RESPUESTA")[1])
+        nombre = re.search(r"\b(?:[Ss]oy|llamo) ([A-ZÁÉÍÓÚÑ]\w+(?: [A-Z]\b)?)", mensajes[-1]["content"])
+        if nombre:
+            dicho.insert(0, f"Mucho gusto, {nombre[1]}.")
         return "[Doble sin IA] " + (" ".join(dicho) or "Eso no lo tengo claro. Pregúnteme algo más concreto.")

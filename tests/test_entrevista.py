@@ -109,6 +109,51 @@ def test_los_nombres_de_los_estudiantes_no_salen():
     assert r["texto"] == "Mucho gusto, Ana."
 
 
+def test_saludo_segun_la_hora_y_el_cargo():
+    marta, oscar = ejemplo()["clientes"]
+    assert en.saludo(marta, dt.datetime(2027, 2, 2, 8)) == f"Buenos días. {marta['saludo']}"
+    assert en.saludo(oscar, dt.datetime(2027, 2, 2, 15)) == "Buenas tardes, sigan. Soy Óscar Peña, jefe de mantenimiento. ¿Con quién tengo el gusto?"
+    assert "otra vez" in en.saludo(marta, dt.datetime(2027, 2, 2, 19), conocidos=True)
+
+
+def test_el_cliente_sabe_solo_los_nombres_que_le_dijeron():
+    gente = [{"login": "ana", "nombre": "Ana María Pérez Gómez", "github": None}, {"login": "luz.rojas", "nombre": "Luz Rojas", "github": None}]
+
+    def papel(pregunta, previa=(), quien="ana"):
+        ia = IA()
+        en.responder(ejemplo(), "S1", "C1", {}, list(previa), pregunta, gente, ia, quien=quien)
+        enviado = json.dumps([ia.selector, ia.cliente], ensure_ascii=False)
+        assert not [x for x in ("Ana", "ana p", "Pérez", "Luz") if x in enviado]
+        return ia.cliente[0][0]["content"], ia.cliente[0][-1]["content"]
+    p, _ = papel("¿Cómo prestan?")
+    assert "no ha dicho su nombre" in p and "Es lo primero que te dicen" in p and "Estudiante" not in p
+    for presentacion in ("Soy Ana Pérez, Scrum Master", "hola, soy ana perez", "Ana, mucho gusto"):
+        p, dicho = papel(presentacion)
+        assert "Te escribe Estudiante A" in p and "Estudiante A" in dicho, presentacion
+    antes = [{"de": "equipo", "login": "ana", "texto": "Soy Ana"}, {"de": "cliente", "login": "", "texto": "Mucho gusto"}]
+    p, _ = papel("¿Y la luz del taller?", antes, "luz.rojas")
+    assert "nombres de: Estudiante A." in p and "primera vez que interviene" in p
+    assert papel("¿Y la luz del taller?", antes, "luz.rojas")[1] == "¿Y la luz del taller?"
+
+
+def test_un_estudiante_que_se_llama_como_un_cliente_no_se_confunde():
+    ia = IA()
+    turno(ia, "¿Eso lo decide Óscar?", integrantes=[{"login": "o", "nombre": "Óscar Ruiz", "github": None}])
+    assert ia.cliente[0][-1]["content"] == "¿Eso lo decide Óscar?"
+
+
+def test_cuenta_su_problema_al_comienzo_y_no_olvida_la_presentacion():
+    apertura = ejemplo()["sistemas"][0]["por_cliente"]["C1"]["apertura"]
+    ia = IA()
+    turno(ia, "Hola")
+    assert "Cuéntalo una sola vez" in ia.cliente[0][0]["content"] and apertura in ia.cliente[0][0]["content"]
+    larga = [{"de": "equipo" if n % 2 else "cliente", "texto": f"m{n}"} for n in range(100)]
+    turno(ia, "Sigamos", previa=larga)
+    enviados = [m["content"] for m in ia.cliente[1][1:-1]]
+    assert len(enviados) == en.MEMORIA and enviados[:6] == [f"m{n}" for n in range(6)] and enviados[-1] == "m99"
+    assert "Cuéntalo una sola vez" not in ia.cliente[1][0]["content"]
+
+
 @pytest.mark.parametrize("ia", [IA(falla="500"), IA(texto="")])
 def test_una_falla_del_proveedor_no_inventa_respuesta(ia):
     with pytest.raises(en.FalloIA):
@@ -213,8 +258,8 @@ def test_entrevista_completa(curso, monkeypatch):
     profe.get("/entrevistas/1")
     assert sql("SELECT count(*) FROM sim.mensajes") == [(0,)]
     ana.get("/entrevistas/1"), ana.get("/entrevistas/1")
-    apertura = ejemplo()["sistemas"][0]["por_cliente"]["C1"]["apertura"]
-    assert sql("SELECT de, texto FROM sim.mensajes") == [("cliente", apertura)]
+    (de, texto), = sql("SELECT de, texto FROM sim.mensajes")  # saluda una sola vez, dice quién es y pregunta con quién habla
+    assert de == "cliente" and texto.startswith("Buen") and texto.endswith(ejemplo()["clientes"][0]["saludo"])
     assert profe.post("/entrevistas/1/preguntar", texto="Hola").status_code == 404
     # Vago primero; al repreguntar, concreto. Sin límite de preguntas.
     ana.post("/entrevistas/1/preguntar", texto="¿Cómo prestan <b>bicis</b>?")
@@ -246,6 +291,23 @@ def test_entrevista_completa(curso, monkeypatch):
     ana.post("/entrevistas/1/preguntar", texto="Una más")
     assert sql("SELECT count(*) FROM sim.mensajes") == n
     assert "Entrevista cerrada" in ana.get("/entrevistas/1/conversacion").text
+
+
+@con_base
+def test_en_la_segunda_cita_el_cliente_los_reconoce(curso, monkeypatch):
+    _, ana, _ = curso
+    ia = IA()
+    monkeypatch.setattr(en, "DeepSeek", lambda: ia)
+    reservar(ana, libre(ana))
+    mover(1, 5)
+    ana.post("/entrevistas/1/preguntar", texto="Soy Ana")
+    sql("INSERT INTO sim.citas (equipo_id, periodo, sistema, cliente, inicio, fin, cierre, objetivo, preguntas, creada_por) SELECT equipo_id, periodo, sistema, cliente, "
+        "now() - interval '1 min', now() + interval '59 min', now() + interval '59 min', objetivo, preguntas, creada_por FROM sim.citas RETURNING id")
+    sql("UPDATE sim.citas SET cerrada = now() WHERE id = 1 RETURNING id")
+    n = sql("SELECT max(id) FROM sim.citas")[0][0]
+    ana.post(f"/entrevistas/{n}/preguntar", texto="Hola otra vez")
+    assert "verlos otra vez" in ana.get(f"/entrevistas/{n}/conversacion").text
+    assert "Cuéntalo una sola vez" in ia.cliente[0][0]["content"] and "Cuéntalo una sola vez" not in ia.cliente[1][0]["content"]
 
 
 @con_base

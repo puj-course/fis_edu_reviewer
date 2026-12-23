@@ -244,13 +244,17 @@ def registrar(app, cfg, cfg_vista) -> None:
         return fila[0]["id"], ""
 
     # ------------------------------------------------------------ sala
+    def conocidos(c: dict) -> bool:
+        """Si el equipo ya habló con este cliente en otra cita."""
+        return bool(p.q("SELECT 1 FROM sim.citas c JOIN sim.mensajes m ON m.cita_id = c.id WHERE c.equipo_id = %s AND c.cliente = %s AND c.id <> %s AND m.de = 'equipo' LIMIT 1",
+                        c["equipo_id"], c["cliente"], c["id"]))
+
     def abrir_sala(c: dict, caso: dict) -> None:
         """Registra la asistencia y, la primera vez, deja el saludo del cliente."""
         p.ejecutar("INSERT INTO sim.asistencias (cita_id, login) VALUES (%s, %s) ON CONFLICT DO NOTHING", c["id"], g.usuario["login"])
         if c["abierta"]:
             return
-        s = next((x for x in caso["sistemas"] if x["id"] == c["sistema"]), {"por_cliente": {}})
-        saludo = s["por_cliente"].get(c["cliente"], {}).get("apertura") or "Buenas. Cuénteme, ¿en qué les puedo ayudar?"
+        saludo = en.saludo(next(x for x in caso["clientes"] if x["id"] == c["cliente"]), c["ahora"], conocidos(c))
         p.ejecutar("""WITH a AS (UPDATE sim.citas SET abierta = now() WHERE id = %s AND abierta IS NULL RETURNING id)
                       INSERT INTO sim.mensajes (cita_id, de, texto) SELECT id, 'cliente', %s FROM a""", c["id"], saludo)
 
@@ -271,8 +275,8 @@ def registrar(app, cfg, cfg_vista) -> None:
                 partes.append('<div class="aviso">El cliente no está disponible en este momento. Avísenle al profesor.</div>')
             elif soy:
                 partes.append(f"""<div class="card" style="margin-bottom:14px"><form method="post" action="{base}/preguntar" class="f">{p.campo_csrf()}
-<div><label for="te">Su pregunta</label><textarea id="te" name="texto" required autofocus maxlength="{en.MAX_PREGUNTA}" style="min-height:76px;font-family:inherit">{E(texto)}</textarea></div>
-<div><button class="btn">Preguntar</button> <span class="mut" style="font-size:13px">La respuesta tarda unos segundos. Lo más reciente aparece arriba y lo ve todo el equipo.</span></div></form></div>""")
+<div><label for="te">Su mensaje</label><textarea id="te" name="texto" required autofocus maxlength="{en.MAX_PREGUNTA}" style="min-height:76px;font-family:inherit">{E(texto)}</textarea></div>
+<div><button class="btn">Enviar</button> <span class="mut" style="font-size:13px">Salude y diga quién es y qué hace en el equipo: el cliente no lo sabe. La respuesta tarda unos segundos. Lo más reciente aparece arriba y lo ve todo el equipo.</span></div></form></div>""")
             partes.append(marco + f'<details style="margin-top:14px"><summary>Su preparación</summary><div class="card">{preparacion}</div></details>')
             if soy:
                 partes.append(f"""<details style="margin-top:14px"><summary>Terminar antes de tiempo</summary><form method="post" action="{base}/terminar" class="card">{p.campo_csrf()}
@@ -348,17 +352,18 @@ body{{background:var(--card);padding:12px}}.m{{padding:10px 12px;border-radius:1
         if not p.ejecutar("""UPDATE sim.citas SET ocupada = now() WHERE id = %s AND cancelada IS NULL AND cerrada IS NULL AND now() < cierre
                              AND (ocupada IS NULL OR ocupada < now() - interval '3 minutes') RETURNING id""", cid):
             return sala(c, texto, "El cliente está respondiendo otra pregunta de su equipo. Espere unos segundos.")
-        inicio = time.monotonic()
+        inicio = time.perf_counter()
         abrir_sala(c, caso)
         p.ejecutar("UPDATE sim.mensajes SET estado = 'fallido' WHERE cita_id = %s AND estado = 'pendiente'", cid)
-        previos = p.q("SELECT de, texto FROM sim.mensajes WHERE cita_id = %s AND estado = 'listo' ORDER BY id", cid)
+        previos = p.q("SELECT de, login, texto FROM sim.mensajes WHERE cita_id = %s AND estado = 'listo' ORDER BY id", cid)
         mid = p.ejecutar("INSERT INTO sim.mensajes (cita_id, de, login, texto, estado) VALUES (%s, 'equipo', %s, %s, 'pendiente') RETURNING id", cid, g.usuario["login"], texto)[0]["id"]
         niveles = niveles_de(p.q("""SELECT h.hecho, h.nivel FROM sim.hechos_obtenidos h JOIN sim.citas c ON c.id = h.cita_id
                                     WHERE c.equipo_id = %s AND c.cliente = %s""", c["equipo_id"], c["cliente"]))
         integrantes = p.q("SELECT i.login, i.github, u.nombre FROM sim.integrantes i JOIN portal.usuarios u USING (login) WHERE i.equipo_id = %s", c["equipo_id"])
+        yo, ya = g.usuario["login"], conocidos(c)
         p._con().commit()  # nada queda bloqueado mientras se espera al proveedor
         try:
-            res = en.responder(caso, c["sistema"], c["cliente"], niveles, previos, texto, integrantes)
+            res = en.responder(caso, c["sistema"], c["cliente"], niveles, previos, texto, integrantes, quien=yo, conocidos=ya)
         except Exception as ex:
             if not isinstance(ex, en.FalloIA):
                 app.logger.exception("Falló una respuesta de la cita %s", cid)
@@ -367,7 +372,7 @@ body{{background:var(--card);padding:12px}}.m{{padding:10px 12px;border-radius:1
             with p._con().transaction():
                 p.q("UPDATE sim.mensajes SET estado = 'fallido' WHERE id = %s", mid)
                 p.q("UPDATE sim.citas SET ocupada = NULL, cierre = least(cierre + make_interval(secs => %s), fin + %s) WHERE id = %s",
-                    time.monotonic() - inicio, MARGEN_FALLA, cid)
+                    time.perf_counter() - inicio, MARGEN_FALLA, cid)
             p._con().commit()
             return redirect("../" + str(cid))
         with p._con().transaction():

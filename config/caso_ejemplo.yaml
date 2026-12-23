@@ -9,6 +9,8 @@ clientes:
   - id: C1
     nombre: Marta Ruiz
     cargo: Coordinadora de préstamos
+    # Opcional: cómo recibe al equipo, después de «Buenos días». Sin él usa un saludo general con su nombre y cargo.
+    saludo: Pasen, pasen, que ahorita no hay fila. Yo soy Marta, la de los préstamos. ¿Y ustedes quiénes son?
     personalidad: Práctica y directa. Cuenta anécdotas del mostrador y se impacienta con los tecnicismos.
     limites: Decide sobre los préstamos. No decide sobre presupuesto ni sanciones.
     duracion: 60                 # minutos por cita

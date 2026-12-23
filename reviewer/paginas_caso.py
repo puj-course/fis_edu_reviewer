@@ -264,7 +264,7 @@ def registrar(app, cfg) -> None:
         x = buscar(f["contenido"]["clientes"], ident)
         errores = []
         if request.method == "POST":
-            nuevo = {c: request.form.get(c, "") for c in ("nombre", "cargo", "personalidad", "limites", "duracion")}
+            nuevo = {c: request.form.get(c, "") for c in ("nombre", "cargo", "saludo", "personalidad", "limites", "duracion")}
             nuevo["horario"] = []
             for linea in filter(str.strip, request.form.get("horario", "").splitlines()):
                 partes = linea.replace("-", " ").replace("–", " ").split()
@@ -279,10 +279,11 @@ def registrar(app, cfg) -> None:
             cuerpo = f"""<div class="card"><form method="post" action="" class="f">{p.campo_csrf()}<div class="campos">{_texto("nombre", x["nombre"], "Nombre")}
 {_texto("cargo", x["cargo"], "Cargo")}{_texto("duracion", x["duracion"], "Duración de la cita (minutos)")}</div>
 {_area("horario", horario, "Horario de atención", "Una franja por línea: día, inicio y fin. Ejemplo: martes 14:00 17:00")}
+{_area("saludo", x.get("saludo", ""), "Cómo recibe al equipo", "Va después de «Buenos días». Debe decir quién es y preguntar con quién habla. Vacío: un saludo general con su nombre y cargo.")}
 {_area("personalidad", x["personalidad"], "Personalidad y forma de hablar", alto=130)}{_area("limites", x["limites"], "Qué puede y qué no puede decidir", alto=130)}
 <div><button class="btn">Guardar cliente</button></div></form></div>"""
         else:
-            cuerpo = (f'<div class="card"><p><b>Horario:</b> {E(horario) or "sin horario"} · citas de {x["duracion"]} min</p><h3>Personalidad</h3>{_parrafos(x["personalidad"])}'
+            cuerpo = (f'<div class="card"><p><b>Horario:</b> {E(horario) or "sin horario"} · citas de {x["duracion"]} min</p>{f"<h3>Cómo recibe al equipo</h3>{_parrafos(x["saludo"])}" if x.get("saludo") else ""}<h3>Personalidad</h3>{_parrafos(x["personalidad"])}'
                       f'<h3>Qué puede decidir</h3>{_parrafos(x["limites"])}</div>')
         hero = _hero(f'<a href="{r}casos/{cid}">{E(f["contenido"]["nombre"])}</a> · cliente {E(ident)}', E(x["nombre"]), E(x["cargo"]))
         return p.responder(x["nombre"], hero + _fallas("No se guardó.", errores) + cuerpo, "casos", 400 if errores else 200)

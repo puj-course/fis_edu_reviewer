@@ -223,12 +223,16 @@ repositorio es público: `config/caso_ejemplo.yaml` es un ejemplo de otro tema q
 
 Cada pregunta hace dos llamadas a DeepSeek. El **selector** recibe los temas de ese cliente y devuelve
 identificadores; el servidor descarta los que no le corresponden y admite dos por turno. El **cliente** recibe su
-personaje, la conversación y solo lo que se desbloqueó. El requisito de referencia no se envía en ninguna de las dos.
+personaje, los nombres que el equipo ha dicho, la conversación y solo lo que se desbloqueó. El requisito de referencia no se envía en ninguna de las dos.
 
 - La hora la da la base. Las reservas pasan de a una por un bloqueo, y un índice único impide repetir la hora.
 - Se atiende una pregunta por equipo a la vez, sin mantener abierta la transacción mientras responde DeepSeek.
 - Si DeepSeek falla, la pregunta queda marcada, el cierre se corre (hasta 15 minutos) y una cita sin ninguna
   respuesta no gasta cupo.
+- El saludo lo escribe el servidor (`entrevista.saludo`): según la hora, el campo `saludo` del cliente y si ya se conocen.
+  El cliente cuenta su problema (`apertura`) cuando el equipo se presenta.
+- Los nombres de los estudiantes, también el de pila, se cambian por alias antes de salir hacia DeepSeek y se restituyen
+  en la respuesta. El cliente solo sabe el alias de quien dijo su nombre.
 - La sala no usa JavaScript: la conversación va en un marco que se recarga cada 4 segundos.
 - El contenedor `portal` recibe por esto la clave de DeepSeek, y gunicorn usa hilos.
 - Las reglas (`simulador` en la configuración del curso) se editan en la página «Entrevistas».

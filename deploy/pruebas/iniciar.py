@@ -88,18 +88,22 @@ def ejemplo_de_citas(con, caso, sistema, periodo) -> None:
     conocidos = sorted(caso["clientes"], key=lambda c: -len([h for h in entrevista.temas_de(caso, sistema, c["id"]) if h["importancia"] == "esencial"]))
     preguntas = json.dumps([f"Pregunta preparada {n}" for n in range(1, 6)])
     for cliente, desde, hasta in ((conocidos[0], "-2 hours", "-1 hours"), (conocidos[1], "-1 minutes", "8 hours")):
-        cita = con.execute("""INSERT INTO sim.citas (equipo_id, periodo, sistema, cliente, inicio, fin, cierre, objetivo, preguntas, creada_por, abierta)
-            VALUES (1, %s, %s, %s, now() + %s::interval, now() + %s::interval, now() + %s::interval, 'Entrevista de ejemplo de la copia de pruebas', %s::jsonb, 'ana.perez', now()) RETURNING id""",
+        cita = con.execute("""INSERT INTO sim.citas (equipo_id, periodo, sistema, cliente, inicio, fin, cierre, objetivo, preguntas, creada_por)
+            VALUES (1, %s, %s, %s, now() + %s::interval, now() + %s::interval, now() + %s::interval, 'Entrevista de ejemplo de la copia de pruebas', %s::jsonb, 'ana.perez') RETURNING id""",
             (str(periodo), sistema, cliente["id"], desde, hasta, hasta, preguntas)).fetchone()[0]
+        if desde != "-2 hours":
+            continue  # la abierta empieza de cero: el cliente saluda cuando entra el equipo
+        con.execute("UPDATE sim.citas SET abierta = inicio WHERE id = %s", (cita,))
         con.execute("INSERT INTO sim.asistencias (cita_id, login) VALUES (%s, 'ana.perez')", (cita,))
-        con.execute("INSERT INTO sim.mensajes (cita_id, de, texto) VALUES (%s, 'cliente', %s)", (cita, s["por_cliente"].get(cliente["id"], {}).get("apertura") or "Buenas."))
-        if desde == "-2 hours":
-            for h in [x for x in entrevista.temas_de(caso, sistema, cliente["id"]) if x["importancia"] == "esencial"][:4]:
-                for texto, respuesta, nivel in (("¿Cómo funciona eso hoy?", h["respuesta_vaga"], "mencionado"), ("¿Nos puede dar un ejemplo?", h["lo_que_dice"], "obtenido")):
-                    m = con.execute("INSERT INTO sim.mensajes (cita_id, de, login, texto, clase) VALUES (%s, 'equipo', 'ana.perez', %s, %s) RETURNING id",
-                                    (cita, texto, "abierta" if nivel == "mencionado" else "seguimiento")).fetchone()[0]
-                    con.execute("INSERT INTO sim.mensajes (cita_id, de, texto) VALUES (%s, 'cliente', %s)", (cita, respuesta))
-                    con.execute("INSERT INTO sim.hechos_obtenidos (cita_id, hecho, nivel, mensaje_id) VALUES (%s, %s, %s, %s)", (cita, h["id"], nivel, m))
+        con.execute("INSERT INTO sim.mensajes (cita_id, de, texto) VALUES (%s, 'cliente', %s)", (cita, entrevista.saludo(cliente, dt.datetime.now())))
+        con.execute("INSERT INTO sim.mensajes (cita_id, de, login, texto, clase) VALUES (%s, 'equipo', 'ana.perez', 'Mucho gusto. Soy Ana, la Scrum Master del equipo.', 'otra')", (cita,))
+        con.execute("INSERT INTO sim.mensajes (cita_id, de, texto) VALUES (%s, 'cliente', %s)", (cita, "Mucho gusto, Ana. " + s["por_cliente"].get(cliente["id"], {}).get("apertura", "")))
+        for h in [x for x in entrevista.temas_de(caso, sistema, cliente["id"]) if x["importancia"] == "esencial"][:4]:
+            for texto, respuesta, nivel in (("¿Cómo funciona eso hoy?", h["respuesta_vaga"], "mencionado"), ("¿Nos puede dar un ejemplo?", h["lo_que_dice"], "obtenido")):
+                m = con.execute("INSERT INTO sim.mensajes (cita_id, de, login, texto, clase) VALUES (%s, 'equipo', 'ana.perez', %s, %s) RETURNING id",
+                                (cita, texto, "abierta" if nivel == "mencionado" else "seguimiento")).fetchone()[0]
+                con.execute("INSERT INTO sim.mensajes (cita_id, de, texto) VALUES (%s, 'cliente', %s)", (cita, respuesta))
+                con.execute("INSERT INTO sim.hechos_obtenidos (cita_id, hecho, nivel, mensaje_id) VALUES (%s, %s, %s, %s)", (cita, h["id"], nivel, m))
 
 
 def comparar_actas() -> None:

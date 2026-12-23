@@ -111,6 +111,11 @@ reservar una cita también ven los nombres de los módulos.
 Cada equipo reserva una hora con un cliente, escribe su objetivo y prepara cinco preguntas. A la hora, la sala se abre
 y pueden preguntar todo lo que alcancen; todo el equipo ve la misma conversación.
 
+El cliente se comporta como una persona de su cargo: saluda, dice quién es y pregunta con quién habla. No sabe quién le
+escribe hasta que cada estudiante se presenta; después lo llama por su nombre y tiene en cuenta el papel que dijo. En una
+segunda cita reconoce al equipo. Si le preguntan en serio si es una IA, dice que es un personaje simulado. El saludo y el
+carácter de cada uno se cambian en **Caso → el cliente**.
+
 En la página **Entrevistas** usted puede:
 
 - **Definir las reglas:** primera semana del proyecto, semanas de contexto, citas por semana y antelación, y horas para entregar el acta.

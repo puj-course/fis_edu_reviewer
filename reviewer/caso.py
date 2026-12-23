@@ -24,7 +24,7 @@ MIN_CALIDADES = 4
 
 CAMPOS = {
     "caso": {"nombre", "presentacion", "clientes", "product_owner", "sistemas", "hechos"},
-    "cliente": {"id", "nombre", "cargo", "personalidad", "limites", "duracion", "horario"},
+    "cliente": {"id", "nombre", "cargo", "saludo", "personalidad", "limites", "duracion", "horario"},
     "product_owner": {"nombre", "cargo", "personalidad", "limites"},
     "franja": {"dia", "desde", "hasta"},
     "sistema": {"id", "nombre", "descripcion", "prioridades", "por_cliente", "modulos"},
@@ -137,7 +137,7 @@ def normalizar(dato) -> tuple[dict, list[str]]:
         if not dur.isdecimal() or not 10 <= int(dur) <= 180:
             lec.error(donde, "«duracion» debe estar entre 10 y 180 minutos")
             dur = "60"
-        caso["clientes"].append({"id": cid, **_persona(lec, c, donde), "duracion": int(dur), "horario": _horario(lec, c.get("horario"), donde)})
+        caso["clientes"].append({"id": cid, **_persona(lec, c, donde), "saludo": lec.texto(c, "saludo", donde, False, 400), "duracion": int(dur), "horario": _horario(lec, c.get("horario"), donde)})
     if dato.get("product_owner"):
         caso["product_owner"] = _persona(lec, lec.mapa(dato["product_owner"], "product_owner", "product_owner"), "product_owner")
 
